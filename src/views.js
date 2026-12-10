@@ -45,24 +45,25 @@ function bar(value, cls = '') {
   return `<div class="bar ${cls}"><span style="width:${v}%"></span></div>`;
 }
 
-function layout({ title, body, nav, wide }) {
+function layout({ title, body, nav, wide, bare }) {
   return `<!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101322">
 <title>${esc(title)}</title>
+<script>(function(){try{var t=localStorage.getItem('cs104-theme')||(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/style.css?v=6">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/style.css?v=8">
 </head>
 <body>
-${nav || ''}
-<main class="wrap ${wide ? 'wide' : ''}">
-${body}
-</main>
-<footer class="foot">CS104 — منصة الكورس</footer>
+<div class="codebg" aria-hidden="true"><div class="codebg-track"></div></div>
+${nav || '<button class="theme-btn floating" type="button" data-theme-toggle>\u263e</button>'}
+${bare ? body : `<main class="wrap ${wide ? 'wide' : ''}">\n${body}\n</main>\n<footer class="foot">CS104 — منصة الكورس</footer>`}
+<script src="/assets/ui.js?v=1" defer></script>
 </body>
 </html>`;
 }
@@ -73,14 +74,15 @@ function studentNav(student, active) {
   return `<header class="topbar">
   <div class="topbar-in">
     <a class="brand" href="/course"><span class="brand-mark">CS</span> <span>CS104</span></a>
+    <div class="top-actions">
+      <span class="who-name">${esc(student ? student.name : '')}</span>
+      <form method="post" action="/logout"><button class="link-btn" type="submit">خروج</button></form>
+      <button class="theme-btn" type="button" data-theme-toggle>\u263e</button>
+    </div>
     <nav class="nav">
       ${item('/course', 'الكورس', 'course')}
       ${item('/stats', 'إحصائياتي', 'stats')}
     </nav>
-    <div class="who">
-      <span class="who-name">${esc(student ? student.name : '')}</span>
-      <form method="post" action="/logout"><button class="link-btn" type="submit">خروج</button></form>
-    </div>
   </div>
 </header>`;
 }
@@ -91,55 +93,78 @@ function adminNav(active) {
   return `<header class="topbar admin">
   <div class="topbar-in">
     <a class="brand" href="/admin/overview"><span class="brand-mark">CS</span> <span>لوحة التحكم</span></a>
+    <div class="top-actions">
+      <a class="link-btn who-name" href="/course">واجهة الطالب</a>
+      <form method="post" action="/admin/logout"><button class="link-btn" type="submit">خروج</button></form>
+      <button class="theme-btn" type="button" data-theme-toggle>\u263e</button>
+    </div>
     <nav class="nav">
       ${item('/admin/overview', 'نظرة عامة', 'overview')}
       ${item('/admin/students', 'الطلاب', 'students')}
       ${item('/admin/content', 'المحتوى', 'content')}
       ${item('/admin/settings', 'الإعدادات', 'settings')}
     </nav>
-    <div class="who">
-      <a class="link-btn" href="/course">واجهة الطالب</a>
-      <form method="post" action="/admin/logout"><button class="link-btn" type="submit">خروج</button></form>
-    </div>
   </div>
 </header>`;
 }
 
 function landing({ error }) {
   return layout({
-    title: 'CS104 — منصة الكورس',
+    title: 'CS104 — دخول المنصة',
+    bare: true,
     body: `
-<section class="hero">
-  <h1>كورس CS104</h1>
-  <p class="lead">خمس أجزاء، فيديو ومذكرة لكل جزء. اختار من الاتنين عشان تدخل.</p>
-</section>
+<div class="auth">
+  <div class="auth-inner">
+    <div class="auth-brand">
+      <span class="brand-mark">CS</span>
+      <div class="brand-txt"><b>CS104</b><span class="sub">course platform</span></div>
+    </div>
 
-${error ? `<div class="alert">${esc(error)}</div>` : ''}
+    <section class="auth-card">
+      <div class="term">
+        <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+        <span class="cmd">cs104 login --student</span><span class="cursor"></span>
+      </div>
+      <div class="auth-head">
+        <h1>ادخل على الكورس</h1>
+        <p>خمس أجزاء، فيديو ومذكرة لكل جزء. اختار إنت جاي أول مرة ولا معاك كود.</p>
+      </div>
+      <div class="auth-body">
+        ${error ? `<div class="alert">${esc(error)}</div>` : ''}
+        <div class="seg" data-seg role="tablist" aria-label="طريقة الدخول">
+          <button class="seg-btn" type="button" role="tab" data-key="new" aria-selected="true">أول مرة <span class="n" dir="ltr">--new</span></button>
+          <button class="seg-btn" type="button" role="tab" data-key="code" aria-selected="false">عندي كود <span class="n" dir="ltr">--code</span></button>
+        </div>
 
-<div class="grid two">
-  <section class="card">
-    <h2>أول مرة تدخل</h2>
-    <p class="muted">اكتب اسمك، والمنصة هتديك كود تحتفظ بيه وتدخل بيه في أي وقت.</p>
-    <form method="post" action="/join" class="stack">
-      <label class="field">
-        <span>اسمك</span>
-        <input name="name" required maxlength="60" autocomplete="name" placeholder="مثال: أحمد رزق">
-      </label>
-      <button class="btn primary" type="submit">اعمل حسابي</button>
-    </form>
-  </section>
+        <div class="panel on" data-panel="new" role="tabpanel">
+          <form method="post" action="/join" class="stack">
+            <label class="field">
+              <span>اسمك</span>
+              <input name="name" required maxlength="60" autocomplete="name" placeholder="مثال: أحمد رزق">
+            </label>
+            <p class="muted small" style="margin:0">المنصة هتديك كود تحتفظ بيه وتدخل بيه في أي وقت.</p>
+            <button class="btn primary wide" type="submit">اعمل حسابي واستلم الكود</button>
+          </form>
+        </div>
 
-  <section class="card">
-    <h2>دخلت قبل كده</h2>
-    <p class="muted">معاك الكود؟ اكتبه هنا وهتدخل على طول.</p>
-    <form method="post" action="/login" class="stack">
-      <label class="field">
-        <span>الكود</span>
-        <input name="code" required maxlength="30" placeholder="CS104-XXXX-XXXX" dir="ltr" autocapitalize="characters">
-      </label>
-      <button class="btn" type="submit">دخول</button>
-    </form>
-  </section>
+        <div class="panel" data-panel="code" role="tabpanel">
+          <form method="post" action="/login" class="stack">
+            <label class="field">
+              <span>الكود</span>
+              <input name="code" required maxlength="30" placeholder="CS104-XXXX-XXXX" dir="ltr" autocapitalize="characters" autocomplete="off" spellcheck="false">
+            </label>
+            <p class="muted small" style="margin:0">الكود بيبدأ بـ CS104. لو ضيّعته كلّم مستر أحمد.</p>
+            <button class="btn wide" type="submit">دخول</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <div class="auth-foot">
+      <span class="mono">cs104 · منصة الكورس</span>
+      <span>مستر أحمد</span>
+    </div>
+  </div>
 </div>`,
   });
 }
