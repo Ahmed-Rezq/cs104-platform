@@ -280,7 +280,7 @@ function partPage({ student, part, prev, next, prog, noteOpens }) {
   data-position="${esc(pos)}"
   data-duration="${esc(dur)}"
   data-completed="${prog && prog.completed ? '1' : '0'}"></div>
-<script src="/assets/player.js?v=3"></script>`,
+<script src="/assets/player.js?v=5"></script>`,
   });
 }
 

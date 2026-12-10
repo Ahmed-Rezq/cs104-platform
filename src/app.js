@@ -14,7 +14,12 @@ function randCode() {
   return `CS104-${pick(4)}-${pick(4)}`;
 }
 
-const normCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const normCode = (s) => String(s || '')
+  .replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d)))
+  .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+  .toUpperCase()
+  .replace(/[^A-Z0-9]/g, '');
 
 function iso(d = new Date()) { return d.toISOString(); }
 

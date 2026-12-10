@@ -30,7 +30,7 @@
     var pct = duration > 0 ? Math.min(100, (maxPos / duration) * 100) : 0;
     if (barEl) barEl.style.width = pct + '%';
     if (pctEl) pctEl.textContent = Math.round(pct) + '%';
-    if (statusEl && duration > 0) {
+    if (statusEl && duration > 0 && maxPos > 0) {
       statusEl.textContent = 'وقفت عند ' + fmt(maxPos) + ' من ' + fmt(duration);
     }
   }
