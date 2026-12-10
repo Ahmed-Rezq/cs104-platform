@@ -35,7 +35,7 @@ h3 { font-size: 1.05rem; }
 p { margin: 0 0 .6rem; }
 code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: .85em; }
 
-.wrap { max-width: 760px; margin: 0 auto; padding: 16px 14px 48px; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 22px 14px 48px; }
 .wrap.wide { max-width: 1040px; }
 
 /* topbar */
@@ -65,7 +65,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: .85em;
 }
 .card.narrow { max-width: 460px; margin-inline: auto; }
 .card.center { text-align: center; }
-.page-h { margin: 6px 0 14px; }
+.page-h { margin: 0 0 14px; padding-top: 10px; line-height: 1.6; }
 .hero { padding: 26px 4px 18px; }
 .lead { color: var(--muted); font-size: 1rem; }
 .muted { color: var(--muted); }

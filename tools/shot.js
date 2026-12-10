@@ -38,7 +38,7 @@ async function main() {
   const specs = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
   const chrome = spawn(CHROME, [
     '--headless=new', `--remote-debugging-port=${PORT}`, '--disable-gpu', '--no-sandbox',
-    '--hide-scrollbars', '--force-device-scale-factor=2', '--user-data-dir=/tmp/chrome-prof-shot',
+    '--hide-scrollbars', '--user-data-dir=/tmp/chrome-prof-shot',
     '--disable-dev-shm-usage', 'about:blank',
   ], { stdio: 'ignore' });
 
@@ -57,7 +57,7 @@ async function main() {
     await s('Page.enable');
     await s('Network.enable');
     await s('Emulation.setDeviceMetricsOverride', {
-      width: spec.width || 390, height: spec.height || 844, deviceScaleFactor: 2, mobile: !!spec.mobile,
+      width: spec.width || 390, height: spec.height || 844, deviceScaleFactor: spec.dpr || 2, mobile: !!spec.mobile,
     });
     for (const c of spec.cookies || []) {
       await s('Network.setCookie', { name: c.name, value: c.value, domain: 'localhost', path: '/', httpOnly: true });
@@ -66,6 +66,10 @@ async function main() {
     await s('Page.navigate', { url: spec.url });
     await loaded;
     await sleep(spec.wait || 1200);
+    if (spec.eval) {
+      const r = await s('Runtime.evaluate', { expression: spec.eval, returnByValue: true });
+      console.log('eval', spec.out, JSON.stringify(r.result && r.result.value));
+    }
     const { data } = await s('Page.captureScreenshot', { format: 'png', captureBeyondViewport: !!spec.full });
     fs.writeFileSync(spec.out, Buffer.from(data, 'base64'));
     console.log('shot', spec.out);
