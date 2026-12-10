@@ -1,0 +1,13 @@
+{
+  "name": "cs104-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CS104 course platform: name+code accounts, YouTube/self-hosted videos, per-student progress, notes tracking, owner dashboard.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}
