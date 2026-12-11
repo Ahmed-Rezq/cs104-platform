@@ -236,7 +236,8 @@ function partView(s, id) {
   const pr = progressOf(s, part.id);
   const idx = PARTS.findIndex((p) => p.id === part.id);
   const next = PARTS[idx + 1];
-  return page(`<a class="back" href="#/ai">→ رجوع لفيديوهات الـ AI</a>
+  return page(`<div class="part-wrap">
+<a class="back" href="#/ai">→ رجوع لفيديوهات الـ AI</a>
 <section class="player-card">
   <div class="part-head">
     <span class="num-badge">${part.number}</span>
@@ -265,6 +266,7 @@ function partView(s, id) {
 
 <div class="row-btns">
   ${next ? `<a class="btn ghost" href="#/ai/${next.id}">الجزء اللي بعده</a>` : ''}
+</div>
 </div>`, { active: 'course' });
 }
 
