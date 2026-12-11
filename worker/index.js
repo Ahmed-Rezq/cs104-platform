@@ -143,40 +143,26 @@ async function startSession(env, id, previousToken, statements = []) {
 
 const bounded = (value, max) => Number.isFinite(value) ? Math.max(0, Math.min(max, Math.round(value))) : 0;
 
-function progressUpdate(db, id, part, data, importing = false) {
+function progressUpdate(db, id, part, data) {
   const duration = bounded(data.duration, 21600);
   const position = bounded(data.position, duration || 21600);
-  const notes = importing ? bounded(data.noteOpens, 10000) : 0;
-  return db.prepare(`INSERT INTO cs104_progress (student_id, part_id, position, duration, completed, note_opens)
-    VALUES (?, ?, ?, ?, ?, ?)
+  return db.prepare(`INSERT INTO cs104_progress (student_id, part_id, position, duration, completed)
+    VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(student_id, part_id) DO UPDATE SET
       position = MAX(position, excluded.position), duration = MAX(duration, excluded.duration),
-      completed = MAX(completed, excluded.completed), note_opens = MAX(note_opens, excluded.note_opens)`)
-    .bind(id, part, position, duration, Number(data.completed === true && duration > 0 && position >= 0.9 * duration), notes);
+      completed = MAX(completed, excluded.completed)`)
+    .bind(id, part, position, duration, Number(data.completed === true && duration > 0 && position >= 0.9 * duration));
 }
 
-async function register(env, data, previousToken, importing) {
+async function register(env, data, previousToken) {
   const name = nameFrom(data?.name);
   if (!name) return fail(400, 'اكتب اسمك من حرفين إلى ٦٠ حرفًا.');
-  if (importing && (typeof data.transfer !== 'string' || !/^[a-f0-9]{64}$/.test(data.transfer) ||
-      !data.progress || typeof data.progress !== 'object' || Array.isArray(data.progress))) {
-    return fail(400, 'ملف التقدّم القديم غير صالح.');
-  }
-  const id = importing ? await signed(env, 'cs104-import-v1:' + data.transfer) : crypto.randomUUID();
-  const db = env.DB;
+  const id = crypto.randomUUID();
   const now = Date.now();
   const code = await studentCode(env, id);
-  const statements = [
-    db.prepare(`INSERT INTO cs104_students (id, name, code_digest, joined, last_active)
-      VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
-      .bind(id, name, await digest(normalCode(code)), importing && data.joined >= 1 && data.joined <= now ? Math.floor(data.joined) : now, now),
-  ];
-  if (importing) {
-    for (let part = 1; part <= 5; part += 1) {
-      if (data.progress[part]) statements.push(progressUpdate(db, id, part, data.progress[part], true));
-    }
-  }
-  return startSession(env, id, previousToken, statements);
+  const insert = env.DB.prepare(`INSERT INTO cs104_students (id, name, code_digest, joined, last_active)
+    VALUES (?, ?, ?, ?, ?)`).bind(id, name, await digest(normalCode(code)), now, now);
+  return startSession(env, id, previousToken, [insert]);
 }
 
 async function recordVisit(env, request, student) {
@@ -238,8 +224,7 @@ async function api(request, env, url) {
   }
 
   const token = tokenFrom(request, HOST_SESSION);
-  if (route === 'POST /api/register') return register(env, await readBody(request), token, false);
-  if (route === 'POST /api/import') return register(env, await readBody(request), token, true);
+  if (route === 'POST /api/register') return register(env, await readBody(request), token);
   if (route === 'POST /api/login') {
     const code = normalCode((await readBody(request))?.code);
     const row = code && await db.prepare('SELECT id FROM cs104_students WHERE code_digest = ?').bind(await digest(code)).first();

@@ -87,24 +87,8 @@
     save(data);
   }
 
-  function exportProgress(student) {
-    const data = load();
-    const row = data.students[student.code];
-    if (!row) throw new Error('التقدّم غير موجود في المتصفح ده.');
-    row.transfer ||= randomHex(32);
-    save(data);
-    const payload = { name: row.name, joined: row.joined, progress: row.progress || {}, transfer: row.transfer };
-    const url = URL.createObjectURL(new Blob([JSON.stringify(payload)], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'cs104-progress.json';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
   window.CS104DB = {
-    PARTS, hosted, me, register, login, logout, exportProgress,
-    importProgress: data => api('import', data),
+    PARTS, hosted, me, register, login, logout,
     track: (student, part, data) => hosted ? api('progress', { part, ...data, studentId: student.id }, true) : saveLegacy(student),
     note: (student, part) => hosted ? api('note', { part, studentId: student.id }, true) : saveLegacy(student),
     recordVisit: () => hosted ? api('visit', {}, true) : null,

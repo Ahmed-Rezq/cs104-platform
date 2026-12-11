@@ -99,11 +99,6 @@ function loginView(error) {
             <button class="btn primary wide" type="submit">دخول</button>
           </form>
         </div>
-        ${CS104DB.hosted ? `<form id="import-form" class="stack">
-          <label class="field"><span>عندي تقدّم من المنصة القديمة</span><input name="file" type="file" accept=".json,application/json" required></label>
-          <button class="btn ghost" type="submit">استورد تقدّمي</button>
-          <a class="sb-link" href="https://ahmed-rezq.github.io/cs104-platform/">افتح النسخة القديمة لتنزيل التقدّم</a>
-        </form>` : '<p class="hint"><a class="sb-link" href="https://cs104-platform.medvo-4145.chatgpt.site/">افتح المنصة الجديدة للحفظ من أي جهاز</a></p>'}
         <p class="hint" id="auth-status" role="status"></p>
       </div>
     </section>
@@ -134,7 +129,6 @@ function studentBox(s) {
       <span class="sb-label">بيانات الطالب</span>
       <h2>${esc(s.name)}</h2>
       <div class="sb-code" dir="ltr">${esc(s.code)}</div>
-      ${CS104DB.hosted ? '' : '<button class="btn ghost" id="export-progress" type="button">نزّل تقدّمي</button> <a class="sb-link" href="https://cs104-platform.medvo-4145.chatgpt.site/">المنصة الجديدة</a>'}
     </div>
     <div class="sb-side">
       <span class="sb-pct">${pct(percent)}%</span>
@@ -395,7 +389,6 @@ function route() {
   if (head === 'course') {
     app.innerHTML = courseView(s);
     bindTheme();
-    document.getElementById('export-progress')?.addEventListener('click', () => sync(() => CS104DB.exportProgress(s)));
     return;
   }
   if (head === 'youtube') { app.innerHTML = youtubeView(); bindTheme(); return; }
@@ -511,14 +504,6 @@ function bindLogin() {
     return CS104DB.register(name);
   }, '#/code');
   submit('login-form', data => CS104DB.login(String(data.get('code'))), '#/course');
-  submit('import-form', async data => {
-    const file = data.get('file');
-    if (!file.size || file.size > 8192) throw new Error('اختار ملف التقدّم اللي نزّلته من النسخة القديمة.');
-    let saved;
-    try { saved = JSON.parse(await file.text()); }
-    catch { throw new Error('ملف التقدّم القديم غير صالح.'); }
-    return CS104DB.importProgress(saved);
-  }, '#/code');
 }
 
 async function start() {
