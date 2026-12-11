@@ -307,6 +307,7 @@ img { max-width: 100%; }
 @media (max-width: 640px) {
   .auth-hero img { height: 168px; }
   .brand-logo { height: 34px; width: 34px; border-radius: 10px; }
+  .brand-txt { display: none; }
 }
 
 .auth-char { position: absolute; inset: auto 0 0 0; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 12px; pointer-events: none; z-index: 1; }
