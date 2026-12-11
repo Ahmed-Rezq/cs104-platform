@@ -327,14 +327,16 @@ function mountPlayer(s, part) {
   const v = document.getElementById('lesson-video');
   if (!v) return;
 
-  v.addEventListener('loadedmetadata', () => {
+  // Resume only after a frame is decoded: seeking on loadedmetadata made the browser
+  // fetch the tail of the file before anything played, which is what left phones
+  // stuck on the "video won't load" message.
+  const resume = () => {
     if (start > 2 && v.duration && start < v.duration - 5) {
       v.currentTime = start;
       if (stateEl) stateEl.textContent = `هيكمّل من ${fmtDur(start)}`;
-    } else if (start <= 2) {
-      v.currentTime = 0.1;
     }
-  });
+  };
+  v.addEventListener('loadeddata', resume, { once: true });
   v.addEventListener('error', () => {
     holder.innerHTML = '<p class="player-err">الفيديو مش راضي يتحمّل دلوقتي — جرّب تحديث الصفحة.</p>';
   });
