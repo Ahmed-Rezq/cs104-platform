@@ -1,13 +1,7 @@
 // CS104 — static build for GitHub Pages (playful pastel edition).
 // Student data lives in this browser (demo mode).
 
-const PARTS = [
-  { id: 1, number: 1, title: 'لغة الآلة', subtitle: 'أصفار وآحاد وأوامر المعالج', video: 'assets/videos/part1.mp4', note: 'assets/notes/part1.pdf', poster: 'assets/posters/part1.jpg', pose: 'lesson' },
-  { id: 2, number: 2, title: 'لغة التجميع', subtitle: 'أسماء بدل الأرقام، ومعالج لسه قريب', video: 'assets/videos/part2.mp4', note: 'assets/notes/part2.pdf', poster: 'assets/posters/part2.jpg', pose: 'progress' },
-  { id: 3, number: 3, title: 'اللغات الإجرائية', subtitle: 'خطوات مرتبة، وكود يشبه الكلام', video: 'assets/videos/part3.mp4', note: 'assets/notes/part3.pdf', poster: 'assets/posters/part3.jpg', pose: 'quiz' },
-  { id: 4, number: 4, title: 'البرمجة الكائنية', subtitle: 'قوالب وكائنات بدل أوامر متفرقة', video: 'assets/videos/part4.mp4', note: 'assets/notes/part4.pdf', poster: 'assets/posters/part4.jpg', pose: 'quiz-correct' },
-  { id: 5, number: 5, title: 'منخفضة وعالية', subtitle: 'قريب من الجهاز ولا بعيد عنه', video: 'assets/videos/part5.mp4', note: 'assets/notes/part5.pdf', poster: 'assets/posters/part5.jpg', pose: 'course-complete' },
-];
+const PARTS = CS104DB.PARTS;
 
 
 // YouTube versions of each part: one Arabic, one English.
@@ -390,6 +384,7 @@ function route() {
   const [head, arg] = hash.split('/');
   const app = document.getElementById('app');
   const s = student();
+  if (s) { s.lastActive = Date.now(); save(state); }
 
   if (!head) { app.innerHTML = loginView(); bindLogin(); bindTheme(); return; }
   if (!s) { location.hash = '#/'; return; }
@@ -488,5 +483,6 @@ function bindLogin() {
   }
 }
 
+CS104DB.recordVisit();
 window.addEventListener('hashchange', route);
 route();
