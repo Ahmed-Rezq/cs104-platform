@@ -400,3 +400,13 @@ img { max-width: 100%; }
 .account-dialog::backdrop { background: rgba(12, 14, 33, .55); }
 .account-dialog h3 { margin: 0 0 8px; }
 .account-dialog .row-btns { margin-top: 16px; }
+
+.platform-logo {
+  display: block;
+  width: 48px;
+  height: 50px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+.platform-logo-entry { width: 96px; height: 112px; }
+.platform-logo-admin { width: 48px; height: 54px; }

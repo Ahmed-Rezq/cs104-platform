@@ -80,7 +80,7 @@ function studentsPanel(list) {
     <div class="table-wrap">
       <table>
         <thead><tr>
-          <th>الطالب</th><th>سجّل يوم</th><th>آخر نشاط</th><th>الزيارات</th>
+          <th>اسم الطالب</th><th>كود الدخول</th><th>سجّل يوم</th><th>آخر نشاط</th><th>الزيارات</th>
           <th>التقدم</th><th>فيديوهات خلّصها</th><th>وقت المشاهدة</th><th>مذكرات</th>
         </tr></thead>
         <tbody>
@@ -88,6 +88,7 @@ function studentsPanel(list) {
           const s = summary(st);
           return `<tr class="row" data-id="${esc(st.id)}">
             <td><button class="btn ghost" type="button" data-student>${esc(st.name)}</button></td>
+            <td><code dir="ltr">${esc(st.code)}</code></td>
             <td>${esc(fmtDay(st.joined))}</td>
             <td>${esc(fmtWhen(st.lastActive))}</td><td>${pct(st.visitCount)}</td>
             <td><div class="cell-prog"><div class="bar"><span style="width:${pct(s.percent)}%"></span></div><span dir="ltr">${pct(s.percent)}%</span></div></td>

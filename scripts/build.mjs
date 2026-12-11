@@ -7,6 +7,9 @@ for (const file of ['index.html', 'app.css', 'app.js', 'admin.html', 'admin.js',
   assets['/' + file] = await readFile(new URL('docs/' + file, root), 'utf8');
 }
 
+const logo = 'assets/logo/cs104-brand.png';
+assets['/' + logo] = (await readFile(new URL('docs/' + logo, root))).toString('base64');
+
 assets['/data.js'] = assets['/data.js'].replace('const hosted = false;', 'const hosted = true;');
 
 const manifest = JSON.parse(await readFile(new URL('.openai/hosting.json', root), 'utf8'));

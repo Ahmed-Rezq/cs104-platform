@@ -33,15 +33,15 @@ const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padSt
 const randomToken = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 const digest = async value => hex(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
 
-async function signed(env, value) {
+function codeSigningKey(env) {
   if (!/^[a-f0-9]{64}$/.test(env.CS104_CODE_KEY ?? '')) throw new Error('Missing CS104_CODE_KEY');
-  const key = await crypto.subtle.importKey('raw', encoder.encode(env.CS104_CODE_KEY),
+  return crypto.subtle.importKey('raw', encoder.encode(env.CS104_CODE_KEY),
     { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return hex(await crypto.subtle.sign('HMAC', key, encoder.encode(value)));
 }
 
-async function studentCode(env, id) {
-  const tag = (await signed(env, 'cs104-code-v1:' + id)).slice(0, 24).toUpperCase();
+async function studentCode(key, id) {
+  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode('cs104-code-v1:' + id));
+  const tag = hex(signature).slice(0, 24).toUpperCase();
   return 'CS104-' + tag.match(/.{6}/g).join('-');
 }
 
@@ -115,7 +115,7 @@ function profileData(row, progress) {
 async function profile(env, row) {
   const { results } = await env.DB.prepare('SELECT * FROM cs104_progress WHERE student_id = ?')
     .bind(row.id).all();
-  return { ...profileData(row, results), code: await studentCode(env, row.id) };
+  return { ...profileData(row, results), code: await studentCode(await codeSigningKey(env), row.id) };
 }
 
 function studentVisit(db, id, now) {
@@ -159,7 +159,7 @@ async function register(env, data, previousToken) {
   if (!name) return fail(400, 'اكتب اسمك من حرفين إلى ٦٠ حرفًا.');
   const id = crypto.randomUUID();
   const now = Date.now();
-  const code = await studentCode(env, id);
+  const code = await studentCode(await codeSigningKey(env), id);
   const insert = env.DB.prepare(`INSERT INTO cs104_students (id, name, code_digest, joined, last_active)
     VALUES (?, ?, ?, ?, ?)`).bind(id, name, await digest(normalCode(code)), now, now);
   return startSession(env, id, previousToken, [insert]);
@@ -182,7 +182,8 @@ async function recordVisit(env, request, student) {
   return json({ ok: true }, 200, known ? null : cookie(HOST_BROWSER, browser, 31536000));
 }
 
-async function report(db, url) {
+async function report(env, url) {
+  const db = env.DB;
   const page = Number(url.searchParams.get('page') ?? 0);
   if (!Number.isSafeInteger(page) || page < 0 || page > 100000) return fail(400, 'رقم الصفحة غير صالح.');
   const [rows, progress, totals, recent] = await db.batch([
@@ -199,8 +200,13 @@ async function report(db, url) {
     if (!byStudent.has(row.student_id)) byStudent.set(row.student_id, []);
     byStudent.get(row.student_id).push(row);
   }
+  const key = await codeSigningKey(env);
+  const students = await Promise.all(rows.results.slice(0, PAGE_SIZE).map(async row => ({
+    ...profileData(row, byStudent.get(row.id) || []),
+    code: await studentCode(key, row.id),
+  })));
   return json({
-    students: rows.results.slice(0, PAGE_SIZE).map(row => profileData(row, byStudent.get(row.id) || [])),
+    students,
     hasNext: rows.results.length > PAGE_SIZE,
     visits: { ...totals.results[0], byDay: Object.fromEntries(recent.results.map(row => [row.day, row.visits])) },
   });
@@ -215,7 +221,7 @@ async function api(request, env, url) {
 
   if (pathname.startsWith('/api/admin/')) {
     if (!owner(request, env)) return fail(403, 'لوحة المتابعة مخصّصة للأدمن.');
-    if (route === 'GET /api/admin/report') return report(db, url);
+    if (route === 'GET /api/admin/report') return report(env, url);
     if (route === 'GET /api/admin/student') {
       const row = await db.prepare('SELECT * FROM cs104_students WHERE id = ?').bind(url.searchParams.get('id') || '').first();
       return row ? json(await profile(env, row)) : fail(404, 'الطالب غير موجود.');
@@ -267,11 +273,14 @@ async function api(request, env, url) {
 function asset(path, head) {
   const headers = new Headers(PRIVATE);
   headers.set('Content-Type', path.endsWith('.js') ? 'application/javascript; charset=utf-8' :
-    path.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/html; charset=utf-8');
+    path.endsWith('.css') ? 'text/css; charset=utf-8' : path.endsWith('.png') ? 'image/png' : 'text/html; charset=utf-8');
   headers.set('Referrer-Policy', path === '/admin.html' ? 'no-referrer' : 'strict-origin-when-cross-origin');
   headers.set('X-Frame-Options', 'DENY');
   headers.set('Content-Security-Policy', "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https://ahmed-rezq.github.io; media-src https://ahmed-rezq.github.io; connect-src 'self'; manifest-src 'self'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
-  return new Response(head ? null : ASSETS[path], { headers });
+  const content = head ? null : path.endsWith('.png')
+    ? Uint8Array.from(atob(ASSETS[path]), character => character.charCodeAt(0))
+    : ASSETS[path];
+  return new Response(content, { headers });
 }
 
 export default {
@@ -290,6 +299,7 @@ export default {
         if (path !== '/admin.html') return new Response(null, { status: 302, headers: { ...PRIVATE, Location: '/admin.html' } });
         return asset('/admin.html', head);
       }
+      if (path === '/assets/logo/cs104-brand.png') return asset(path, head);
       if (/^\/assets\/(characters\/[a-z-]+\.png|logo\/[a-z0-9.-]+\.(?:png|ico)|posters\/part[1-5]\.jpg|videos\/part[1-5]\.mp4|notes\/part[1-5]\.pdf)$/.test(path)) {
         return Response.redirect(MEDIA + path, 302);
       }

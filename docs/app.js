@@ -49,7 +49,7 @@ function topbar(active) {
   const item = (href, label, key) => `<a class="nav-a ${active === key ? 'on' : ''}" href="${href}">${label}</a>`;
   return `<header class="topbar">
   <div class="topbar-in">
-    <a class="brand" href="#/course"><img class="brand-logo" src="./assets/logo/mark.png" alt=""><span class="brand-txt">CS104</span></a>
+    <a class="brand" href="#/course"><img class="platform-logo" src="./assets/logo/cs104-brand.png" alt=""><span class="brand-txt">CS104</span></a>
     <nav class="nav">${item('#/course', 'الكورس', 'course')}${item('#/stats', 'إحصائياتي', 'stats')}</nav>
     <div class="top-actions">
       <button class="icon-btn" type="button" data-theme-toggle aria-label="تغيير الوضع">☾</button>
@@ -72,9 +72,8 @@ function loginView(error) {
   accountDeleted = false;
   return `<div class="auth">
   <div class="auth-inner">
-    <div class="auth-hero"><img src="./assets/logo/hero.png" alt=""></div>
+    <div class="auth-hero"><img src="./assets/logo/cs104-brand.png" alt=""></div>
     <div class="auth-brand">
-      <img class="brand-mark-img" src="./assets/logo/mark.png" alt="">
       <div><b>CS104</b><span class="sub">كورس لغات البرمجة</span></div>
     </div>
     <section class="auth-card">
