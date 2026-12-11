@@ -108,7 +108,7 @@ function loginView(error) {
         </div>
         <div class="panel on" data-panel="new" role="tabpanel">
           <form id="join-form" class="stack">
-            <label class="field"><span>اسمك</span><input name="name" required maxlength="60" autocomplete="name" placeholder="مثال: أحمد رزق"></label>
+            <label class="field"><span>اسمك</span><input name="name" required maxlength="60" autocomplete="name" placeholder="مثال: محمد علي"></label>
             <p class="muted small" style="margin:0">المنصة هتديك كود تحتفظ بيه وتدخل بيه في أي وقت.</p>
             <button class="btn primary wide" type="submit">اعمل حسابي واستلم الكود</button>
           </form>
@@ -116,13 +116,13 @@ function loginView(error) {
         <div class="panel" data-panel="code" role="tabpanel">
           <form id="login-form" class="stack">
             <label class="field"><span>الكود</span><input name="code" required maxlength="30" placeholder="CS104-XXXX-XXXX" dir="ltr" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
-            <p class="muted small" style="margin:0">الكود بيبدأ بـ CS104. لو ضيّعته كلّم مستر أحمد.</p>
+            <p class="muted small" style="margin:0">الكود بيبدأ بـ CS104، احتفظ بيه في مكان آمن.</p>
             <button class="btn wide" type="submit">دخول</button>
           </form>
         </div>
       </div>
     </section>
-    <div class="auth-foot"><span class="mono">cs104 · منصة الكورس</span><span>مستر أحمد</span></div>
+    <div class="auth-foot"><span class="mono">cs104 · منصة الكورس</span></div>
   </div>
   ${char('hero', 'char-hero')}
 </div>`;
@@ -134,7 +134,7 @@ function codeView(s) {
   <h2>أهلاً ${esc(s.name)}</h2>
   <p class="muted">ده كودك. احفظه، هو اللي هتدخل بيه بعد كده.</p>
   <div class="code-box">${esc(s.code)}</div>
-  <p class="muted small">لو نسيت الكود، كلّم مستر أحمد وهو يرجعهولك.</p>
+  <p class="muted small">لو نسيت الكود، اطلبه من المدرّس.</p>
   <div class="row-btns" style="justify-content:center">
     <a class="btn primary" href="#/course">يلا نبدأ</a>
     <button class="btn ghost" type="button" id="copy-code">انسخ الكود</button>
