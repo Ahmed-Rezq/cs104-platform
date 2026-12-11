@@ -122,6 +122,13 @@ function codeView(s) {
 </section>`, { nav: false });
 }
 
+// Compact Bokasha lockup for the signed-in home screen.
+function brandBanner() {
+  return `<section class="brand-banner">
+    <img class="bb-art" src="./assets/logo/cs104-brand.png?v=2" alt="">
+    <div class="bb-txt"><b>CS104</b><span>كورس لغات البرمجة</span></div>
+  </section>`;
+}
 function studentBox(s) {
   const { done, total, percent } = overallOf(s);
   return `<section class="student-box">
@@ -142,7 +149,7 @@ function studentBox(s) {
 
 function courseView(s) {
   const { percent } = overallOf(s);
-  return page(`${studentBox(s)}
+  return page(`${brandBanner()}${studentBox(s)}
 <div class="cards home-grid">
   <a class="sq-card tone-sky" href="#/youtube">
     <span class="badge">قسم ١</span>
