@@ -36,7 +36,7 @@ function summary(st) {
     completed,
     notes: rows.reduce((n, r) => n + r.notes, 0),
     watched: rows.reduce((n, r) => n + r.position, 0),
-    percent: PARTS.length ? (completed / PARTS.length) * 100 : 0,
+    percent: PARTS.length ? rows.reduce((n, r) => n + r.percent, 0) / PARTS.length : 0,
     rows,
   };
 }
