@@ -12,6 +12,7 @@ const YT = [
 
 const THEME_KEY = 'cs104-theme';
 let currentStudent = null;
+let accountDeleted = false;
 let disposePlayer = null;
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -67,6 +68,8 @@ function page(html, { nav = true, active = '' } = {}) {
 
 // ---------- views ----------
 function loginView(error) {
+  const notice = accountDeleted ? '<p class="hint" role="status">حسابك اتحذف بنجاح.</p>' : '';
+  accountDeleted = false;
   return `<div class="auth">
   <div class="auth-inner">
     <div class="auth-hero"><img src="./assets/logo/hero.png" alt=""></div>
@@ -99,7 +102,7 @@ function loginView(error) {
             <button class="btn primary wide" type="submit">دخول</button>
           </form>
         </div>
-        <p class="hint" id="auth-status" role="status"></p>
+        ${notice}<p class="hint" id="auth-status" role="status"></p>
       </div>
     </section>
   </div>
@@ -279,15 +282,16 @@ function statsView(s) {
   </div>
 </section>
 <section class="stat-card">
-  <button class="btn ghost" type="button" id="delete-account" aria-controls="delete-confirm" aria-expanded="false">حذف حسابي</button>
-  <div id="delete-confirm" hidden>
-    <p class="muted">لو حذفت حسابك، هيتحذف تقدّمك وكود دخولك نهائيًا.</p>
+  <button class="btn ghost" type="button" id="delete-account" aria-haspopup="dialog" aria-controls="delete-confirm">حذف حسابي</button>
+  <dialog id="delete-confirm" class="account-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
+    <h3 id="delete-title">حذف الحساب</h3>
+    <p class="muted" id="delete-description">لو حذفت حسابك، هيتحذف تقدّمك وكود دخولك نهائيًا.</p>
     <div class="row-btns">
       <button class="btn primary" type="button" id="delete-confirm-button">احذف حسابي نهائيًا</button>
-      <button class="btn ghost" type="button" id="delete-cancel">إلغاء</button>
+      <button class="btn ghost" type="button" id="delete-cancel" autofocus>إلغاء</button>
     </div>
     <p class="alert" id="delete-status" role="alert" hidden></p>
-  </div>
+  </dialog>
 </section>`, { active: 'stats' });
 }
 
@@ -430,29 +434,33 @@ function bindDeleteAccount(s) {
   const cancel = document.getElementById('delete-cancel');
   const status = document.getElementById('delete-status');
 
-  function show(open) {
-    panel.hidden = !open;
-    toggle.setAttribute('aria-expanded', String(open));
+  const confirmLabel = confirm.textContent;
+  toggle.onclick = () => {
     status.hidden = true;
-    if (open) cancel.focus();
-    else toggle.focus();
-  }
-
-  toggle.onclick = () => show(panel.hidden);
-  cancel.onclick = () => show(false);
+    panel.showModal();
+  };
+  panel.oncancel = event => {
+    if (confirm.disabled) event.preventDefault();
+  };
+  cancel.onclick = () => panel.close();
   confirm.onclick = async () => {
     toggle.disabled = confirm.disabled = cancel.disabled = true;
+    confirm.textContent = 'جاري الحذف…';
     status.hidden = true;
     try {
       await CS104DB.deleteAccount(s);
+      panel.close();
       currentStudent = null;
+      accountDeleted = true;
       if (location.hash === '#/') route();
       else location.hash = '#/';
     } catch (error) {
-      status.textContent = error instanceof TypeError ? 'تعذّر الاتصال. جرّب تاني.' : error.message;
+      status.textContent = error.status === 401 ? 'الجلسة انتهت. ادخل بكودك تاني قبل الحذف.'
+        : error.status === 409 ? error.message : 'تعذّر حذف الحساب دلوقتي. جرّب تاني.';
       status.hidden = false;
     } finally {
       toggle.disabled = confirm.disabled = cancel.disabled = false;
+      confirm.textContent = confirmLabel;
     }
   };
 }
@@ -551,6 +559,10 @@ function bindLogin() {
 }
 
 async function start() {
+  if (!CS104DB.hosted && location.hostname === 'ahmed-rezq.github.io') {
+    location.replace('https://cs104-platform.medvo-4145.chatgpt.site/' + location.hash);
+    return;
+  }
   window.addEventListener('hashchange', route);
   try { currentStudent = await CS104DB.me(); }
   catch {
