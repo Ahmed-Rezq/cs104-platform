@@ -140,7 +140,7 @@ function landing({ error }) {
           <form method="post" action="/join" class="stack">
             <label class="field">
               <span>اسمك</span>
-              <input name="name" required maxlength="60" autocomplete="name" placeholder="مثال: أحمد رزق">
+              <input name="name" required maxlength="60" autocomplete="name" placeholder="مثال: محمد علي">
             </label>
             <p class="muted small" style="margin:0">المنصة هتديك كود تحتفظ بيه وتدخل بيه في أي وقت.</p>
             <button class="btn primary wide" type="submit">اعمل حسابي واستلم الكود</button>
@@ -153,7 +153,7 @@ function landing({ error }) {
               <span>الكود</span>
               <input name="code" required maxlength="30" placeholder="CS104-XXXX-XXXX" dir="ltr" autocapitalize="characters" autocomplete="off" spellcheck="false">
             </label>
-            <p class="muted small" style="margin:0">الكود بيبدأ بـ CS104. لو ضيّعته كلّم مستر أحمد.</p>
+            <p class="muted small" style="margin:0">الكود بيبدأ بـ CS104، احتفظ بيه في مكان آمن.</p>
             <button class="btn wide" type="submit">دخول</button>
           </form>
         </div>
@@ -162,7 +162,6 @@ function landing({ error }) {
 
     <div class="auth-foot">
       <span class="mono">cs104 · منصة الكورس</span>
-      <span>مستر أحمد</span>
     </div>
   </div>
 </div>`,
@@ -178,7 +177,6 @@ function codePage(student) {
   <h2>أهلاً ${esc(student.name)}</h2>
   <p class="muted">ده كودك. احفظه، هو اللي هتدخل بيه بعد كده.</p>
   <div class="code-box" id="code">${esc(fmtCode(student.code))}</div>
-  <p class="muted small">لو نسيت الكود، كلّم مستر أحمد وهو يرجعهولك من لوحة التحكم.</p>
   <div class="row-btns">
     <a class="btn primary" href="/course">يلا نبدأ</a>
     <button class="btn ghost" type="button" data-copy="${esc(fmtCode(student.code))}">انسخ الكود</button>
@@ -274,7 +272,7 @@ function partPage({ student, part, prev, next, prog, noteOpens }) {
         ? `<div class="ratio"><div id="yt"></div></div>`
         : hasFile
         ? `<div class="ratio"><video id="v" controls playsinline preload="metadata" src="/media/${esc(part.video_file)}"></video></div>`
-        : `<div class="ratio empty"><div><p>الفيديو لسه ما اترفعش</p><p class="muted small">هيظهر هنا أول ما مستر أحمد يرفعه.</p></div></div>`
+        : `<div class="ratio empty"><div><p>الفيديو لسه ما اترفعش</p><p class="muted small">هيظهر هنا أول ما يترفع.</p></div></div>`
     }
   </div>
 
