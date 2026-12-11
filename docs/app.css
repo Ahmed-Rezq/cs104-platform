@@ -299,7 +299,7 @@ img { max-width: 100%; }
 .auth-body { margin-top: 12px; }
 
 /* ---------- brand assets ---------- */
-.brand-logo { height: 38px; width: auto; display: block; }
+.brand-logo { height: 42px; width: auto; display: block; }
 .brand-mark-img { width: 44px; height: 44px; display: block; border-radius: 14px; box-shadow: var(--shadow-sm); }
 .brand-mark-img.big { width: 46px; height: 46px; border-radius: 16px; }
 .auth-hero { display: flex; justify-content: center; margin: 2px auto 4px; }
