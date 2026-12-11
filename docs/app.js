@@ -306,28 +306,10 @@ function notFound() {
 }
 
 // ---------- player ----------
-// The parts live on YouTube as unlisted videos, so the lesson player is an embed.
-// Progress is read back through the YouTube IFrame API so the bars, the resume
-// position and the completion rule stay exactly what they were with the old file player.
-let ytApi = null;
-function loadYtApi() {
-  if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
-  if (ytApi) return ytApi;
-  ytApi = new Promise((resolve, reject) => {
-    const prev = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = () => {
-      if (typeof prev === 'function') prev();
-      resolve(window.YT);
-    };
-    const tag = document.createElement('script');
-    tag.src = 'https://www.youtube.com/iframe_api';
-    tag.async = true;
-    tag.onerror = () => reject(new Error('youtube api failed'));
-    document.head.appendChild(tag);
-  });
-  return ytApi;
-}
-
+// The five parts live on YouTube as unlisted videos, so the lesson player is an embed.
+// The embed answers the player postMessage protocol (enablejsapi=1), which lets us keep
+// the old behaviour exactly: resume where he stopped, the live progress bar, and a part
+// counting as done at 90%.
 function mountPlayer(s, part) {
   const holder = document.getElementById('video-holder');
   if (!holder) return;
@@ -361,90 +343,75 @@ function mountPlayer(s, part) {
     sync(() => CS104DB.track(st, part.id, st.progress[part.id]));
   };
 
-  let player = null;
-  let poll = null;
+  const src = `https://www.youtube-nocookie.com/embed/${part.yt}?enablejsapi=1&rel=0&playsinline=1&origin=${encodeURIComponent(location.origin)}`;
+  holder.innerHTML = `<iframe class="yt-lesson" src="${src}" title="${esc(part.title)}"
+    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+    referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
+  const frame = holder.querySelector('iframe');
+  if (!frame) return;
+
   let last = -1;
+  let duration = 0;
+  let position = 0;
+  let seeking = false;
+  let heard = false;
   let disposed = false;
-  let settled = false;
+
+  const send = (payload) => {
+    if (!frame.contentWindow) return;
+    frame.contentWindow.postMessage(JSON.stringify({ ...payload, id: 1, channel: 'widget' }), '*');
+  };
+  const listen = () => send({ event: 'listening' });
+  const ping = setInterval(listen, 1500);
 
   const flush = () => {
-    if (!player || typeof player.getCurrentTime !== 'function') return;
-    const dur = player.getDuration() || 0;
-    const pos = player.getCurrentTime() || 0;
-    if (dur && pos > 0 && pos !== last) {
-      last = pos;
-      persist(pos, dur, pos / dur >= 0.9);
+    if (duration && position > 0 && position !== last) {
+      last = position;
+      persist(position, duration, position / duration >= 0.9);
     }
   };
 
-  const plainFrame = () => {
-    holder.innerHTML = `<iframe class="yt-lesson" src="https://www.youtube-nocookie.com/embed/${part.yt}?rel=0&playsinline=1"
-      title="${esc(part.title)}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-      referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
+  const onMessage = (event) => {
+    if (!/^https:\/\/(www\.)?youtube(-nocookie)?\.com$/.test(event.origin)) return;
+    if (!frame.contentWindow || event.source !== frame.contentWindow) return;
+    let data = event.data;
+    if (typeof data === 'string') { try { data = JSON.parse(data); } catch { return; } }
+    if (!data || data.id !== 1) return;
+    if (data.event === 'onReady' || data.event === 'initialDelivery') {
+      heard = true;
+      clearInterval(ping);
+    }
+    const info = data.info;
+    if (!info) return;
+    if (typeof info.duration === 'number' && info.duration > 0) duration = info.duration;
+    if (typeof info.currentTime === 'number') position = info.currentTime;
+    paint(position, duration);
+    if (!seeking && start > 2 && duration && start < duration - 5) {
+      seeking = true;
+      send({ event: 'command', func: 'seekTo', args: [start, true] });
+      if (stateEl) stateEl.textContent = `هيكمّل من ${fmtDur(start)}`;
+    }
+    if (Math.abs(position - last) >= 10) {
+      last = position;
+      persist(position, duration, position / duration >= 0.9);
+    }
+    if (info.playerState === 0 && duration) {
+      paint(duration, duration);
+      persist(duration, duration, true);
+    }
   };
 
-  // If the player API cannot load (blocked script, offline), fall back to a plain
-  // embed so the lesson still plays even though progress will not advance.
-  const fallback = setTimeout(() => {
-    if (settled || disposed) return;
-    settled = true;
-    plainFrame();
-  }, 5000);
-
-  loadYtApi().then((YT) => {
-    if (disposed || settled) return;
-    settled = true;
-    clearTimeout(fallback);
-    holder.innerHTML = '<div id="yt-player"></div>';
-    player = new YT.Player('yt-player', {
-      videoId: part.yt,
-      width: '100%',
-      height: '100%',
-      playerVars: { rel: 0, playsinline: 1, modestbranding: 1, origin: location.origin },
-      events: {
-        onReady: () => {
-          const dur = player.getDuration() || 0;
-          if (start > 2 && dur && start < dur - 5) {
-            player.seekTo(start, true);
-            if (stateEl) stateEl.textContent = `هيكمّل من ${fmtDur(start)}`;
-          }
-          poll = setInterval(() => {
-            if (!player || typeof player.getCurrentTime !== 'function') return;
-            const pos = player.getCurrentTime() || 0;
-            const d = player.getDuration() || 0;
-            paint(pos, d);
-            if (Math.abs(pos - last) >= 10) { last = pos; persist(pos, d, pos / d >= 0.9); }
-          }, 1000);
-        },
-        onStateChange: (e) => {
-          if (e.data === 0) {
-            const d = player.getDuration() || 0;
-            if (d) { paint(d, d); persist(d, d, true); }
-          } else if (e.data === 1 || e.data === 2) {
-            flush();
-          }
-        },
-        onError: () => {
-          holder.innerHTML = '<p class="player-err">الفيديو مش راضي يشتغل دلوقتي — جرّب تحديث الصفحة.</p>';
-        },
-      },
-    });
-  }).catch(() => {
-    if (settled || disposed) return;
-    settled = true;
-    clearTimeout(fallback);
-    plainFrame();
-  });
-
+  window.addEventListener('message', onMessage);
   window.addEventListener('pagehide', flush);
+  frame.addEventListener('load', listen);
+  listen();
+
   disposePlayer = () => {
     disposed = true;
-    clearTimeout(fallback);
-    if (poll) clearInterval(poll);
+    clearInterval(ping);
     flush();
+    window.removeEventListener('message', onMessage);
     window.removeEventListener('pagehide', flush);
-    if (player && typeof player.destroy === 'function') { try { player.destroy(); } catch { /* already gone */ } }
-    player = null;
     disposePlayer = null;
   };
 }
