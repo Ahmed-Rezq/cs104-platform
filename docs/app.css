@@ -297,6 +297,18 @@ img { max-width: 100%; }
 .auth-head h1 { font-size: 1.5rem; }
 .auth-head p { color: var(--muted); font-size: .9rem; }
 .auth-body { margin-top: 12px; }
+
+/* ---------- brand assets ---------- */
+.brand-logo { height: 38px; width: auto; display: block; }
+.brand-mark-img { width: 44px; height: 44px; display: block; border-radius: 14px; box-shadow: var(--shadow-sm); }
+.brand-mark-img.big { width: 46px; height: 46px; border-radius: 16px; }
+.auth-hero { display: flex; justify-content: center; margin: 2px auto 4px; }
+.auth-hero img { height: 200px; width: auto; filter: drop-shadow(0 12px 20px rgba(20,24,48,.18)); }
+@media (max-width: 640px) {
+  .auth-hero img { height: 152px; }
+  .brand-logo { height: 34px; }
+}
+
 .auth-char { position: absolute; inset: auto 0 0 0; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 12px; pointer-events: none; z-index: 1; }
 .char-hero { width: 130px; opacity: .95; }
 .char-side { width: 96px; opacity: .8; }
