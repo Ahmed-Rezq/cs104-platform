@@ -299,14 +299,14 @@ img { max-width: 100%; }
 .auth-body { margin-top: 12px; }
 
 /* ---------- brand assets ---------- */
-.brand-logo { height: 42px; width: auto; display: block; }
+.brand-logo { height: 40px; width: 40px; display: block; border-radius: 12px; box-shadow: var(--shadow-sm); }
 .brand-mark-img { width: 44px; height: 44px; display: block; border-radius: 14px; box-shadow: var(--shadow-sm); }
 .brand-mark-img.big { width: 46px; height: 46px; border-radius: 16px; }
 .auth-hero { display: flex; justify-content: center; margin: 2px auto 4px; }
 .auth-hero img { height: 240px; width: auto; filter: drop-shadow(0 12px 20px rgba(20,24,48,.18)); }
 @media (max-width: 640px) {
   .auth-hero img { height: 168px; }
-  .brand-logo { height: 34px; }
+  .brand-logo { height: 34px; width: 34px; border-radius: 10px; }
 }
 
 .auth-char { position: absolute; inset: auto 0 0 0; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 12px; pointer-events: none; z-index: 1; }

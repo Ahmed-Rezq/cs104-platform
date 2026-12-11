@@ -48,7 +48,7 @@ function topbar(active) {
   const item = (href, label, key) => `<a class="nav-a ${active === key ? 'on' : ''}" href="${href}">${label}</a>`;
   return `<header class="topbar">
   <div class="topbar-in">
-    <a class="brand" href="#/course"><img class="brand-logo" src="./assets/logo/hero-head.png" alt=""><span class="brand-txt">CS104</span></a>
+    <a class="brand" href="#/course"><img class="brand-logo" src="./assets/logo/mark.png" alt=""><span class="brand-txt">CS104</span></a>
     <nav class="nav">${item('#/course', 'الكورس', 'course')}${item('#/stats', 'إحصائياتي', 'stats')}</nav>
     <div class="top-actions">
       <button class="icon-btn" type="button" data-theme-toggle aria-label="تغيير الوضع">☾</button>
@@ -103,7 +103,6 @@ function loginView(error) {
       </div>
     </section>
   </div>
-  <div class="auth-char">${char('welcome', 'char-side')}</div>
 </div>`;
 }
 
