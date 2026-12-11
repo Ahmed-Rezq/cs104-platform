@@ -306,6 +306,28 @@ function notFound() {
 }
 
 // ---------- player ----------
+// The parts live on YouTube as unlisted videos, so the lesson player is an embed.
+// Progress is read back through the YouTube IFrame API so the bars, the resume
+// position and the completion rule stay exactly what they were with the old file player.
+let ytApi = null;
+function loadYtApi() {
+  if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
+  if (ytApi) return ytApi;
+  ytApi = new Promise((resolve, reject) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof prev === 'function') prev();
+      resolve(window.YT);
+    };
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    tag.async = true;
+    tag.onerror = () => reject(new Error('youtube api failed'));
+    document.head.appendChild(tag);
+  });
+  return ytApi;
+}
+
 function mountPlayer(s, part) {
   const holder = document.getElementById('video-holder');
   if (!holder) return;
@@ -314,6 +336,15 @@ function mountPlayer(s, part) {
   const stateEl = document.getElementById('play-state');
   const pctEl = document.getElementById('play-pct');
   const bars = document.querySelectorAll('.player-card .bar.lg');
+
+  const paint = (pos, dur) => {
+    if (!dur) return;
+    const share = Math.min(100, (pos / dur) * 100);
+    const done = pos / dur >= 0.9;
+    if (stateEl) stateEl.textContent = `واقف عند ${fmtDur(pos)} من ${fmtDur(dur)}`;
+    if (pctEl) pctEl.textContent = done ? 'خلصته ✓' : `${pct(share)}%`;
+    bars.forEach((b) => { const sp = b.querySelector('span'); if (sp) sp.style.width = `${share}%`; });
+  };
 
   const persist = (position, duration, completed) => {
     if (student() !== s) return;
@@ -330,56 +361,92 @@ function mountPlayer(s, part) {
     sync(() => CS104DB.track(st, part.id, st.progress[part.id]));
   };
 
-  holder.innerHTML = `<video id="lesson-video" src="./${part.video}" poster="./${part.poster}" controls playsinline preload="metadata" title="${esc(part.title)}"></video>`;
-  const v = document.getElementById('lesson-video');
-  if (!v) return;
+  let player = null;
+  let poll = null;
+  let last = -1;
+  let disposed = false;
+  let settled = false;
 
-  // Resume only after a frame is decoded: seeking on loadedmetadata made the browser
-  // fetch the tail of the file before anything played, which is what left phones
-  // stuck on the "video won't load" message.
-  const resume = () => {
-    if (start > 2 && v.duration && start < v.duration - 5) {
-      v.currentTime = start;
-      if (stateEl) stateEl.textContent = `هيكمّل من ${fmtDur(start)}`;
+  const flush = () => {
+    if (!player || typeof player.getCurrentTime !== 'function') return;
+    const dur = player.getDuration() || 0;
+    const pos = player.getCurrentTime() || 0;
+    if (dur && pos > 0 && pos !== last) {
+      last = pos;
+      persist(pos, dur, pos / dur >= 0.9);
     }
   };
-  v.addEventListener('loadeddata', resume, { once: true });
-  v.addEventListener('error', () => {
-    holder.innerHTML = '<p class="player-err">الفيديو مش راضي يتحمّل دلوقتي — جرّب تحديث الصفحة.</p>';
+
+  const plainFrame = () => {
+    holder.innerHTML = `<iframe class="yt-lesson" src="https://www.youtube-nocookie.com/embed/${part.yt}?rel=0&playsinline=1"
+      title="${esc(part.title)}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+      referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
+  };
+
+  // If the player API cannot load (blocked script, offline), fall back to a plain
+  // embed so the lesson still plays even though progress will not advance.
+  const fallback = setTimeout(() => {
+    if (settled || disposed) return;
+    settled = true;
+    plainFrame();
+  }, 5000);
+
+  loadYtApi().then((YT) => {
+    if (disposed || settled) return;
+    settled = true;
+    clearTimeout(fallback);
+    holder.innerHTML = '<div id="yt-player"></div>';
+    player = new YT.Player('yt-player', {
+      videoId: part.yt,
+      width: '100%',
+      height: '100%',
+      playerVars: { rel: 0, playsinline: 1, modestbranding: 1, origin: location.origin },
+      events: {
+        onReady: () => {
+          const dur = player.getDuration() || 0;
+          if (start > 2 && dur && start < dur - 5) {
+            player.seekTo(start, true);
+            if (stateEl) stateEl.textContent = `هيكمّل من ${fmtDur(start)}`;
+          }
+          poll = setInterval(() => {
+            if (!player || typeof player.getCurrentTime !== 'function') return;
+            const pos = player.getCurrentTime() || 0;
+            const d = player.getDuration() || 0;
+            paint(pos, d);
+            if (Math.abs(pos - last) >= 10) { last = pos; persist(pos, d, pos / d >= 0.9); }
+          }, 1000);
+        },
+        onStateChange: (e) => {
+          if (e.data === 0) {
+            const d = player.getDuration() || 0;
+            if (d) { paint(d, d); persist(d, d, true); }
+          } else if (e.data === 1 || e.data === 2) {
+            flush();
+          }
+        },
+        onError: () => {
+          holder.innerHTML = '<p class="player-err">الفيديو مش راضي يشتغل دلوقتي — جرّب تحديث الصفحة.</p>';
+        },
+      },
+    });
+  }).catch(() => {
+    if (settled || disposed) return;
+    settled = true;
+    clearTimeout(fallback);
+    plainFrame();
   });
 
-  let last = -1;
-  const tick = (event) => {
-    const pos = v.currentTime || 0;
-    const dur = v.duration || 0;
-    if (!dur) return;
-    const done = pos / dur >= 0.9;
-    if (stateEl) stateEl.textContent = `واقف عند ${fmtDur(pos)} من ${fmtDur(dur)}`;
-    if (pctEl) pctEl.textContent = done ? 'خلصته ✓' : `${pct(Math.min(100, (pos / dur) * 100))}%`;
-    bars.forEach((b) => { const sp = b.querySelector('span'); if (sp) sp.style.width = `${Math.min(100, (pos / dur) * 100)}%`; });
-    if ((event.type === 'pause' && pos !== last) || Math.abs(pos - last) >= 10) { last = pos; persist(pos, dur, done); }
-  };
-  v.addEventListener('timeupdate', tick);
-  const flush = () => {
-    if (v.duration && v.currentTime > 0 && v.currentTime !== last) {
-      last = v.currentTime;
-      persist(last, v.duration, last / v.duration >= 0.9);
-    }
-  };
   window.addEventListener('pagehide', flush);
   disposePlayer = () => {
+    disposed = true;
+    clearTimeout(fallback);
+    if (poll) clearInterval(poll);
     flush();
     window.removeEventListener('pagehide', flush);
+    if (player && typeof player.destroy === 'function') { try { player.destroy(); } catch { /* already gone */ } }
+    player = null;
     disposePlayer = null;
   };
-  v.addEventListener('pause', tick);
-  v.addEventListener('ended', () => {
-    const dur = v.duration || 0;
-    if (!dur) return;
-    if (pctEl) pctEl.textContent = 'خلصته ✓';
-    bars.forEach((b) => { const sp = b.querySelector('span'); if (sp) sp.style.width = '100%'; });
-    persist(dur, dur, true);
-  });
 }
 
 // ---------- notes ----------

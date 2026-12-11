@@ -276,7 +276,7 @@ function asset(path, head) {
     path.endsWith('.css') ? 'text/css; charset=utf-8' : path.endsWith('.png') ? 'image/png' : 'text/html; charset=utf-8');
   headers.set('Referrer-Policy', path === '/admin.html' ? 'no-referrer' : 'strict-origin-when-cross-origin');
   headers.set('X-Frame-Options', 'DENY');
-  headers.set('Content-Security-Policy', "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https://ahmed-rezq.github.io; media-src https://ahmed-rezq.github.io; connect-src 'self'; manifest-src 'self'; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+  headers.set('Content-Security-Policy', "default-src 'none'; script-src 'self' 'unsafe-inline' https://www.youtube.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https://ahmed-rezq.github.io; media-src https://ahmed-rezq.github.io; connect-src 'self'; manifest-src 'self'; frame-src https://www.youtube.com https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
   const content = head ? null : path.endsWith('.png')
     ? Uint8Array.from(atob(ASSETS[path]), character => character.charCodeAt(0))
     : ASSETS[path];
@@ -300,7 +300,7 @@ export default {
         return asset('/admin.html', head);
       }
       if (path === '/assets/logo/cs104-brand.png') return asset(path, head);
-      if (/^\/assets\/(characters\/[a-z-]+\.png|logo\/[a-z0-9.-]+\.(?:png|ico)|posters\/part[1-5]\.jpg|videos\/part[1-5]\.mp4|notes\/part[1-5]\.pdf)$/.test(path)) {
+      if (/^\/assets\/(characters\/[a-z-]+\.png|logo\/[a-z0-9.-]+\.(?:png|ico)|notes\/part[1-5]\.pdf)$/.test(path)) {
         return Response.redirect(MEDIA + path, 302);
       }
       if (path === '/site.webmanifest') return Response.redirect(MEDIA + path, 302);
