@@ -4,13 +4,13 @@
 const PARTS = CS104DB.PARTS;
 
 
-// YouTube versions of each part: one Arabic, one English.
+// YouTube versions of each part: one Arabic, one English, with channel and length.
 const YT = [
-  { id: 1, ar: 'isTd4R-GToc', en: 'KUxq0QhzisA' },
-  { id: 2, ar: '0EHtsatTpUI', en: 'LdWU8JEfPhg' },
-  { id: 3, ar: 'iziZ1dwyNLU', en: '3TdIITPYWt4' },
-  { id: 4, ar: '2iQ5snTVbyQ', en: 'pTB0EiLXUC8' },
-  { id: 5, ar: '9GU_CihruBk', en: 'usjemTADl_Q' },
+  { id: 1, ar: { vid: 'isTd4R-GToc', ch: 'قهوة المبرمجين', dur: '١٦ د' }, en: { vid: 'KUxq0QhzisA', ch: 'Student Notes', dur: '٩ د' } },
+  { id: 2, ar: { vid: '0EHtsatTpUI', ch: 'Teeriak', dur: '٦ د' }, en: { vid: 'LdWU8JEfPhg', ch: 'WhiteboardDoodles', dur: '١٣ د' } },
+  { id: 3, ar: { vid: 'iziZ1dwyNLU', ch: 'إجرائي ضد كائني', dur: '٧ د' }, en: { vid: '3TdIITPYWt4', ch: 'StudyBeLike', dur: '١٣ د' } },
+  { id: 4, ar: { vid: '2iQ5snTVbyQ', ch: 'عبدالرحمن جمال', dur: '٣ د' }, en: { vid: 'pTB0EiLXUC8', ch: 'Programming with Mosh', dur: '٧ د' } },
+  { id: 5, ar: { vid: '9GU_CihruBk', ch: 'Teeriak', dur: '٧ د' }, en: { vid: 'usjemTADl_Q', ch: 'Mr Moore', dur: '٤ د' } },
 ];
 
 const KEY = 'cs104-static-v1';
@@ -179,13 +179,14 @@ function youtubeView() {
 <div class="yt-list">
 ${PARTS.map((p) => {
   const y = YT.find((x) => x.id === p.id) || {};
-  const frame = (vid, label) => `<figure class="yt-item">
+  const frame = (v, label) => `<figure class="yt-item">
     <figcaption class="yt-label">${label}</figcaption>
     <div class="yt-frame">
-      <iframe src="https://www.youtube-nocookie.com/embed/${vid}?rel=0" title="${esc(p.title)} — ${label}"
+      <iframe src="https://www.youtube-nocookie.com/embed/${v.vid}?rel=0" title="${esc(p.title)} — ${label}"
         loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
         referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
     </div>
+    <div class="yt-meta"><span>${esc(v.ch)}</span><span class="dot">·</span><span>${esc(v.dur)}</span></div>
   </figure>`;
   return `<section class="yt-part">
     <div class="yt-head"><span class="num-badge">${p.number}</span><h3>${esc(p.title)}</h3></div>
