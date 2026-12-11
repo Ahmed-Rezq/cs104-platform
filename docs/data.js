@@ -6,7 +6,7 @@
   const PARTS = [
     { id: 1, number: 1, title: 'لغة الآلة', subtitle: 'أصفار وآحاد وأوامر المعالج', yt: 'yNEaarFaQmw', note: 'assets/notes/part1.pdf', pose: 'lesson' },
     { id: 2, number: 2, title: 'لغة التجميع', subtitle: 'أسماء بدل الأرقام، ومعالج لسه قريب', yt: '-ne_yzVRxMQ', note: 'assets/notes/part2.pdf', pose: 'progress' },
-    { id: 3, number: 3, title: 'اللغات الإجرائية', subtitle: 'خطوات مرتبة، وكود يشبه الكلام', yt: 'V7R6Gk7PMo8', note: 'assets/notes/part3.pdf', pose: 'quiz' },
+    { id: 3, number: 3, title: 'اللغات الإجرائية', subtitle: 'خطوات مرتبة، وكود يشبه الكلام', yt: 'EccCf0VHbA8', note: 'assets/notes/part3.pdf', pose: 'quiz' },
     { id: 4, number: 4, title: 'البرمجة الكائنية', subtitle: 'قوالب وكائنات بدل أوامر متفرقة', yt: 'Yl_n2bmUczo', note: 'assets/notes/part4.pdf', pose: 'quiz-correct' },
     { id: 5, number: 5, title: 'منخفضة وعالية', subtitle: 'قريب من الجهاز ولا بعيد عنه', yt: 'm0D-1ZcuVzU', note: 'assets/notes/part5.pdf', pose: 'course-complete' },
   ];
