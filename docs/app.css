@@ -342,3 +342,20 @@ img { max-width: 100%; }
 .char-tiny { width: 20px; height: 20px; object-fit: contain; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---------- YouTube section ---------- */
+.yt-list { display: flex; flex-direction: column; gap: 16px; }
+.yt-part { background: var(--card); border: 3px solid #fff; border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow); }
+[data-theme="dark"] .yt-part { border-color: #262C4C; }
+.yt-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; position: relative; }
+.yt-head .num-badge { position: static; }
+.yt-head h3 { margin: 0; font-size: 1rem; }
+.yt-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 620px) { .yt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.yt-item { margin: 0; }
+.yt-label {
+  display: inline-block; margin-bottom: 6px; padding: 2px 12px; border-radius: 999px;
+  font-size: .74rem; font-weight: 800; background: rgba(124, 108, 240, .12); color: var(--accent);
+}
+.yt-frame { position: relative; aspect-ratio: 16 / 9; border-radius: 20px; overflow: hidden; background: #000; }
+.yt-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }

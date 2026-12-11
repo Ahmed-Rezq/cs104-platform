@@ -9,6 +9,16 @@ const PARTS = [
   { id: 5, number: 5, title: 'منخفضة وعالية', subtitle: 'قريب من الجهاز ولا بعيد عنه', video: 'assets/videos/part5.mp4', note: 'assets/notes/part5.pdf', poster: 'assets/posters/part5.jpg', pose: 'course-complete' },
 ];
 
+
+// YouTube versions of each part: one Arabic, one English.
+const YT = [
+  { id: 1, ar: 'isTd4R-GToc', en: 'KUxq0QhzisA' },
+  { id: 2, ar: '0EHtsatTpUI', en: 'LdWU8JEfPhg' },
+  { id: 3, ar: 'iziZ1dwyNLU', en: '3TdIITPYWt4' },
+  { id: 4, ar: '2iQ5snTVbyQ', en: 'pTB0EiLXUC8' },
+  { id: 5, ar: '9GU_CihruBk', en: 'usjemTADl_Q' },
+];
+
 const KEY = 'cs104-static-v1';
 const THEME_KEY = 'cs104-theme';
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -171,11 +181,27 @@ function courseView(s) {
 
 function youtubeView() {
   return page(`<a class="back" href="#/course">→ رجوع</a>
-<section class="empty-card tone-sky">
-  ${char('empty-state', 'char-md')}
-  <h2>فيديوهات اليوتيوب</h2>
-  <p class="muted">لسه مفيش فيديوهات يوتيوب مضافة هنا. أول ما تتضاف هتلاقيها في المكان ده.</p>
-</section>`, { active: 'course' });
+<div class="sec-head"><h2>فيديوهات اليوتيوب</h2><span class="pill">عربي + English</span></div>
+<div class="yt-list">
+${PARTS.map((p) => {
+  const y = YT.find((x) => x.id === p.id) || {};
+  const frame = (vid, label) => `<figure class="yt-item">
+    <figcaption class="yt-label">${label}</figcaption>
+    <div class="yt-frame">
+      <iframe src="https://www.youtube-nocookie.com/embed/${vid}?rel=0" title="${esc(p.title)} — ${label}"
+        loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+        referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+    </div>
+  </figure>`;
+  return `<section class="yt-part">
+    <div class="yt-head"><span class="num-badge">${p.number}</span><h3>${esc(p.title)}</h3></div>
+    <div class="yt-grid">
+      ${frame(y.ar, 'عربي')}
+      ${frame(y.en, 'English')}
+    </div>
+  </section>`;
+}).join('')}
+</div>`, { active: 'course' });
 }
 
 function aiView(s) {
