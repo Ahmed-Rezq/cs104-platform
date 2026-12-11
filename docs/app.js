@@ -456,7 +456,7 @@ function route() {
     if (part) { mountPlayer(s, part); bindNotePage(part); }
     return;
   }
-  if (head === 'stats') { app.innerHTML = statsView(s); bindTheme(); return; }
+  if (head === 'stats') { app.innerHTML = statsView(s); bindTheme(); bindDeleteAccount(s); return; }
   app.innerHTML = notFound(); bindTheme();
 }
 
