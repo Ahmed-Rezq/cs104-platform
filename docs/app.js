@@ -2,11 +2,11 @@
 // Student data lives in this browser (demo mode).
 
 const PARTS = [
-  { id: 1, number: 1, title: 'لغة الآلة', subtitle: 'أصفار وآحاد وأوامر المعالج', video: 'assets/videos/part1.mp4', note: 'assets/notes/part1.pdf', pose: 'lesson' },
-  { id: 2, number: 2, title: 'لغة التجميع', subtitle: 'أسماء بدل الأرقام، ومعالج لسه قريب', video: 'assets/videos/part2.mp4', note: 'assets/notes/part2.pdf', pose: 'progress' },
-  { id: 3, number: 3, title: 'اللغات الإجرائية', subtitle: 'خطوات مرتبة، وكود يشبه الكلام', video: 'assets/videos/part3.mp4', note: 'assets/notes/part3.pdf', pose: 'quiz' },
-  { id: 4, number: 4, title: 'البرمجة الكائنية', subtitle: 'قوالب وكائنات بدل أوامر متفرقة', video: 'assets/videos/part4.mp4', note: 'assets/notes/part4.pdf', pose: 'quiz-correct' },
-  { id: 5, number: 5, title: 'منخفضة وعالية', subtitle: 'قريب من الجهاز ولا بعيد عنه', video: 'assets/videos/part5.mp4', note: 'assets/notes/part5.pdf', pose: 'course-complete' },
+  { id: 1, number: 1, title: 'لغة الآلة', subtitle: 'أصفار وآحاد وأوامر المعالج', video: 'assets/videos/part1.mp4', note: 'assets/notes/part1.pdf', poster: 'assets/posters/part1.jpg', pose: 'lesson' },
+  { id: 2, number: 2, title: 'لغة التجميع', subtitle: 'أسماء بدل الأرقام، ومعالج لسه قريب', video: 'assets/videos/part2.mp4', note: 'assets/notes/part2.pdf', poster: 'assets/posters/part2.jpg', pose: 'progress' },
+  { id: 3, number: 3, title: 'اللغات الإجرائية', subtitle: 'خطوات مرتبة، وكود يشبه الكلام', video: 'assets/videos/part3.mp4', note: 'assets/notes/part3.pdf', poster: 'assets/posters/part3.jpg', pose: 'quiz' },
+  { id: 4, number: 4, title: 'البرمجة الكائنية', subtitle: 'قوالب وكائنات بدل أوامر متفرقة', video: 'assets/videos/part4.mp4', note: 'assets/notes/part4.pdf', poster: 'assets/posters/part4.jpg', pose: 'quiz-correct' },
+  { id: 5, number: 5, title: 'منخفضة وعالية', subtitle: 'قريب من الجهاز ولا بعيد عنه', video: 'assets/videos/part5.mp4', note: 'assets/notes/part5.pdf', poster: 'assets/posters/part5.jpg', pose: 'course-complete' },
 ];
 
 const KEY = 'cs104-static-v1';
@@ -303,7 +303,7 @@ function mountPlayer(s, part) {
     save(state);
   };
 
-  holder.innerHTML = `<video id="lesson-video" src="./${part.video}" controls playsinline preload="metadata" title="${esc(part.title)}"></video>`;
+  holder.innerHTML = `<video id="lesson-video" src="./${part.video}" poster="./${part.poster}" controls playsinline preload="metadata" title="${esc(part.title)}"></video>`;
   const v = document.getElementById('lesson-video');
   if (!v) return;
 
@@ -311,6 +311,8 @@ function mountPlayer(s, part) {
     if (start > 2 && v.duration && start < v.duration - 5) {
       v.currentTime = start;
       if (stateEl) stateEl.textContent = `هيكمّل من ${fmtDur(start)}`;
+    } else if (start <= 2) {
+      v.currentTime = 0.1;
     }
   });
   v.addEventListener('error', () => {
