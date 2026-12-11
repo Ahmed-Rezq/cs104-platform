@@ -48,7 +48,8 @@
 [data-theme="dark"] .code-box { background: linear-gradient(140deg, #1E1B44, #2A1B3B); color: var(--accent); }
 [data-theme="dark"] .btn.primary { background: linear-gradient(140deg, #8E7CFF, #FF87B4); color: #0B0E1C; }
 [data-theme="dark"] .btn.ghost { border-color: #2A3054; color: var(--ink); }
-[data-theme="dark"] .note-btn { background: linear-gradient(160deg, #2A2338, #33263C); border-color: #3D3050; color: #FFE9C7; }
+[data-theme="dark"] .note-btn { background: linear-gradient(160deg, #241F3B, #2C2445); border-color: #34305A; color: #FFD479; }
+[data-theme="dark"] .sq-card::after { opacity: .08; }
 [data-theme="dark"] .badge, [data-theme="dark"] .num-badge, [data-theme="dark"] .sq-ring, [data-theme="dark"] .pill { background: rgba(255, 255, 255, .10); color: #F7F5FF; }
 
 * { box-sizing: border-box; }
