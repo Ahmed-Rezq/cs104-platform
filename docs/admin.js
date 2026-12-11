@@ -39,8 +39,8 @@ function render() {
         ${list.map((st) => `<tr>
           <td>${esc(st.name)}</td>
           <td>${esc(st.code)}</td>
-          <td><div class="bar"><span style="width:${pct(st.percent)}%"></span></div><span class="small strong">${pct(st.percent)}%</span></td>
-          <td>${st.completed} / ${TOTAL_PARTS}</td>
+          <td><div class="prog"><div class="bar"><span style="width:${pct(st.percent)}%"></span></div><span class="small strong" dir="ltr">${pct(st.percent)}%</span></div></td>
+          <td dir="ltr">${st.completed} / ${TOTAL_PARTS}</td>
           <td>${st.notes}</td>
         </tr>`).join('')}
         </tbody>
