@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#FFF7F1">
+<title>CS104 — لوحة المتابعة</title>
+<script>(function(){try{var t=localStorage.getItem('cs104-theme')||'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./app.css?v=5">
+<style>
+  .admin-wrap { max-width: 1040px; margin: 0 auto; padding: 18px 14px 50px; }
+  .admin-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .admin-head h1 { margin: 0; font-size: 1.3rem; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: start; padding: 10px 8px; border-bottom: 2px solid var(--line); white-space: nowrap; }
+  th { font-size: .78rem; color: var(--muted); }
+  td .bar { min-width: 90px; }
+  .admin-note { font-size: .8rem; color: var(--muted); margin-top: 14px; }
+</style>
+</head>
+<body>
+<div class="admin-wrap">
+  <div class="admin-head">
+    <span class="brand-mark big">CS</span>
+    <h1>لوحة المتابعة</h1>
+    <button class="btn ghost" type="button" id="refresh" style="margin-inline-start:auto">تحديث</button>
+  </div>
+  <div id="admin-app"></div>
+</div>
+<script src="./admin.js?v=5"></script>
+</body>
+</html>

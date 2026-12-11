@@ -1,12 +1,12 @@
-// CS104 platform — static build for GitHub Pages.
-// Same look as the Node app, with the data kept in this browser (demo mode).
+// CS104 — static build for GitHub Pages (playful pastel edition).
+// Student data lives in this browser (demo mode).
 
 const PARTS = [
-  { id: 1, number: 1, title: 'لغة الآلة', subtitle: 'الجيل الأول من لغات البرمجة: أصفار وآحاد وأوامر المعالج', video: 'assets/videos/part1.mp4', note: 'assets/notes/part1.pdf' },
-  { id: 2, number: 2, title: 'لغة التجميع (Assembly)', subtitle: 'الجيل الثاني: أسماء بدل الأرقام، ومعالج لسه قريب', video: 'assets/videos/part2.mp4', note: 'assets/notes/part2.pdf' },
-  { id: 3, number: 3, title: 'اللغات الإجرائية (Procedural)', subtitle: 'الجيل الثالث: خطوات مرتبة، وكود يشبه الكلام', video: 'assets/videos/part3.mp4', note: 'assets/notes/part3.pdf' },
-  { id: 4, number: 4, title: 'البرمجة الكائنية (OOP)', subtitle: 'الجيل الرابع: قوالب وكائنات بدل أوامر متفرقة', video: 'assets/videos/part4.mp4', note: 'assets/notes/part4.pdf' },
-  { id: 5, number: 5, title: 'منخفضة المستوى مقابل عالية المستوى', subtitle: 'قريب من الجهاز ولا بعيد عنه، ومين في النص', video: 'assets/videos/part5.mp4', note: 'assets/notes/part5.pdf' },
+  { id: 1, number: 1, title: 'لغة الآلة', subtitle: 'أصفار وآحاد وأوامر المعالج', video: 'assets/videos/part1.mp4', note: 'assets/notes/part1.pdf', pose: 'lesson' },
+  { id: 2, number: 2, title: 'لغة التجميع', subtitle: 'أسماء بدل الأرقام، ومعالج لسه قريب', video: 'assets/videos/part2.mp4', note: 'assets/notes/part2.pdf', pose: 'progress' },
+  { id: 3, number: 3, title: 'اللغات الإجرائية', subtitle: 'خطوات مرتبة، وكود يشبه الكلام', video: 'assets/videos/part3.mp4', note: 'assets/notes/part3.pdf', pose: 'quiz' },
+  { id: 4, number: 4, title: 'البرمجة الكائنية', subtitle: 'قوالب وكائنات بدل أوامر متفرقة', video: 'assets/videos/part4.mp4', note: 'assets/notes/part4.pdf', pose: 'quiz-correct' },
+  { id: 5, number: 5, title: 'منخفضة وعالية', subtitle: 'قريب من الجهاز ولا بعيد عنه', video: 'assets/videos/part5.mp4', note: 'assets/notes/part5.pdf', pose: 'course-complete' },
 ];
 
 const KEY = 'cs104-static-v1';
@@ -46,11 +46,12 @@ const bar = (value, cls = '') => {
   return `<div class="bar ${cls}"><span style="width:${v}%"></span></div>`;
 };
 
-function student() {
-  return state.current ? state.students[state.current] || null : null;
-}
-function progressOf(s, partId) {
-  return (s && s.progress && s.progress[partId]) || { position: 0, duration: 0, played: 0, completed: false };
+function student() { return state.current ? state.students[state.current] || null : null; }
+function progressOf(s, partId) { return (s && s.progress && s.progress[partId]) || { position: 0, duration: 0, played: 0, completed: false }; }
+function partPercent(s, p) {
+  const pr = progressOf(s, p.id);
+  if (pr.duration) return Math.min(100, (pr.position / pr.duration) * 100);
+  return pr.completed ? 100 : 0;
 }
 function overallOf(s) {
   const done = PARTS.filter((p) => progressOf(s, p.id).completed).length;
@@ -58,29 +59,24 @@ function overallOf(s) {
 }
 
 // ---------- shell ----------
-function topbar(active, admin = false) {
+function topbar(active) {
   const item = (href, label, key) => `<a class="nav-a ${active === key ? 'on' : ''}" href="${href}">${label}</a>`;
-  return `<header class="topbar ${admin ? 'admin' : ''}">
+  return `<header class="topbar">
   <div class="topbar-in">
-    <a class="brand" href="#/course"><span class="brand-mark">CS</span> <span>${admin ? 'لوحة التحكم' : 'CS104'}</span></a>
+    <a class="brand" href="#/course"><span class="brand-mark">CS</span><span class="brand-txt">CS104</span></a>
+    <nav class="nav">${item('#/course', 'الكورس', 'course')}${item('#/stats', 'إحصائياتي', 'stats')}</nav>
     <div class="top-actions">
-      <span class="who-name">${esc((student() || {}).name || '')}</span>
-      <a class="link-btn" href="#/">خروج</a>
-      <button class="theme-btn" type="button" data-theme-toggle>☾</button>
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="تغيير الوضع">☾</button>
+      <a class="icon-btn" href="#/" aria-label="خروج">خروج</a>
     </div>
-    <nav class="nav">
-      ${admin
-        ? item('#/admin', 'الطلاب', 'students') + item('#/course', 'واجهة الطالب', 'course')
-        : item('#/course', 'الكورس', 'course') + item('#/stats', 'إحصائياتي', 'stats') + item('#/admin', 'لوحة التحكم', 'admin')}
-    </nav>
   </div>
 </header>`;
 }
 
-function page(html, { nav = true, active = '', admin = false } = {}) {
-  return `${nav ? topbar(active, admin) : '<button class="theme-btn floating" type="button" data-theme-toggle>☾</button>'}
+function page(html, { nav = true, active = '' } = {}) {
+  return `${nav ? topbar(active) : ''}
 <main class="wrap">${html}</main>
-<footer class="foot">CS104 — منصة الكورس · نسخة تجريبية (البيانات محفوظة في المتصفح)</footer>`;
+<footer class="foot">CS104 · منصة الكورس</footer>`;
 }
 
 // ---------- views ----------
@@ -88,53 +84,48 @@ function loginView(error) {
   return `<div class="auth">
   <div class="auth-inner">
     <div class="auth-brand">
-      <span class="brand-mark">CS</span>
-      <div class="brand-txt"><b>CS104</b><span class="sub">course platform</span></div>
+      <span class="brand-mark big">CS</span>
+      <div><b>CS104</b><span class="sub">كورس لغات البرمجة</span></div>
     </div>
     <section class="auth-card">
-      <div class="term">
-        <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
-        <span class="cmd">cs104 login --student</span><span class="cursor"></span>
-      </div>
       <div class="auth-head">
-        <h1>ادخل على الكورس</h1>
-        <p>خمس أجزاء، فيديو ومذكرة لكل جزء. اختار إنت جاي أول مرة ولا معاك كود.</p>
+        <h1>أهلاً بيك 👋</h1>
+        <p>خمس فيديوهات ومذكرات معاهم. اختار إنت جاي أول مرة ولا معاك كود.</p>
       </div>
       <div class="auth-body">
         ${error ? `<div class="alert">${esc(error)}</div>` : ''}
         <div class="seg" data-seg role="tablist" aria-label="طريقة الدخول">
-          <button class="seg-btn" type="button" role="tab" data-key="new" aria-selected="true">أول مرة <span class="n" dir="ltr">--new</span></button>
-          <button class="seg-btn" type="button" role="tab" data-key="code" aria-selected="false">عندي كود <span class="n" dir="ltr">--code</span></button>
+          <button class="seg-btn" type="button" role="tab" data-key="new" aria-selected="true">أول مرة</button>
+          <button class="seg-btn" type="button" role="tab" data-key="code" aria-selected="false">عندي كود</button>
         </div>
         <div class="panel on" data-panel="new" role="tabpanel">
           <form id="join-form" class="stack">
-            <label class="field"><span>اسمك</span><input name="name" required maxlength="60" autocomplete="name" placeholder="مثال: محمد علي"></label>
-            <p class="muted small" style="margin:0">المنصة هتديك كود تحتفظ بيه وتدخل بيه في أي وقت.</p>
+            <label class="field"><span>اسمك</span><input name="name" required maxlength="60" autocomplete="name" placeholder="اكتب اسمك"></label>
+            <p class="hint">المنصة هتديك كود تحتفظ بيه وتدخل بيه في أي وقت.</p>
             <button class="btn primary wide" type="submit">اعمل حسابي واستلم الكود</button>
           </form>
         </div>
         <div class="panel" data-panel="code" role="tabpanel">
           <form id="login-form" class="stack">
             <label class="field"><span>الكود</span><input name="code" required maxlength="30" placeholder="CS104-XXXX-XXXX" dir="ltr" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
-            <p class="muted small" style="margin:0">الكود بيبدأ بـ CS104، احتفظ بيه في مكان آمن.</p>
-            <button class="btn wide" type="submit">دخول</button>
+            <p class="hint">الكود بيبدأ بـ CS104، احتفظ بيه في مكان آمن.</p>
+            <button class="btn primary wide" type="submit">دخول</button>
           </form>
         </div>
       </div>
     </section>
-    <div class="auth-foot"><span class="mono">cs104 · منصة الكورس</span></div>
   </div>
-  ${char('hero', 'char-hero')}
+  <div class="auth-char">${char('hero', 'char-hero')}${char('welcome', 'char-side')}</div>
 </div>`;
 }
 
 function codeView(s) {
-  return page(`<section class="card center">
+  return page(`<section class="code-card">
   ${char('student-code', 'char-md')}
   <h2>أهلاً ${esc(s.name)}</h2>
-  <p class="muted">ده كودك. احفظه، هو اللي هتدخل بيه بعد كده.</p>
-  <div class="code-box">${esc(s.code)}</div>
-  <div class="row-btns" style="justify-content:center">
+  <p class="muted">ده كودك. احفظه كويس، هو اللي هتدخل بيه بعد كده.</p>
+  <div class="code-box" dir="ltr">${esc(s.code)}</div>
+  <div class="row-btns">
     <a class="btn primary" href="#/course">يلا نبدأ</a>
     <button class="btn ghost" type="button" id="copy-code">انسخ الكود</button>
   </div>
@@ -142,42 +133,75 @@ function codeView(s) {
 </section>`, { nav: false });
 }
 
-function courseView(s) {
+function studentBox(s) {
   const { done, total, percent } = overallOf(s);
-  return page(`<section class="card progress-card">
-  <div class="between">
-    <div class="course-head">
-      ${char(done === total && total ? 'course-complete' : 'progress', 'char-sm')}
-      <div>
-        <h2>أهلاً ${esc(s.name)}</h2>
-        <p class="muted">خلصت ${done} من ${total} أجزاء</p>
-      </div>
+  return `<section class="student-box">
+    ${char('welcome', 'char-xs')}
+    <div class="sb-main">
+      <span class="sb-label">بيانات الطالب</span>
+      <h2>${esc(s.name)}</h2>
+      <div class="sb-code" dir="ltr">${esc(s.code)}</div>
     </div>
-    <div class="big-pct">${pct(percent)}%</div>
-  </div>
-  ${bar(percent, 'lg')}
-</section>
+    <div class="sb-side">
+      <span class="sb-pct">${pct(percent)}%</span>
+      <span class="sb-sub">خلصت ${done} من ${total}</span>
+      ${bar(percent)}
+      <a class="sb-link" href="#/stats">إحصائياتي ←</a>
+    </div>
+  </section>`;
+}
 
-<section class="list">
-${PARTS.map((p) => {
-  const pr = progressOf(s, p.id);
-  const percentPart = pr.duration ? Math.min(100, (pr.position / pr.duration) * 100) : (pr.completed ? 100 : 0);
-  return `<article class="part-row">
-    <div class="part-num">${p.number}</div>
-    <div class="part-main">
-      <h3>${esc(p.title)}</h3>
-      <p class="muted small">${esc(p.subtitle)}</p>
-      <div class="part-meta">
-        ${bar(percentPart)}
-        <span class="pct">${pct(percentPart)}%</span>
-        ${pr.completed ? '<span class="pill ok">خلصته</span>' : ''}
-        ${pr.noteOpens ? '<span class="pill">المذكرة ✓</span>' : ''}
-      </div>
-    </div>
-    <div class="part-cta"><a class="btn small ${pr.completed ? 'ghost' : 'primary'}" href="#/part/${p.id}">${percentPart > 0 ? 'كمّل' : 'ابدأ'}</a></div>
-  </article>`;
-}).join('')}
+function courseView(s) {
+  const { percent } = overallOf(s);
+  return page(`${studentBox(s)}
+<div class="cards home-grid">
+  <a class="sq-card tone-sky" href="#/youtube">
+    <span class="badge">قسم ١</span>
+    <div class="sq-art">${char('welcome', 'char-sq')}</div>
+    <div class="sq-txt"><h3>فيديوهات اليوتيوب</h3><p>فيديوهات الكورس على يوتيوب</p></div>
+  </a>
+  <a class="sq-card tone-lav" href="#/ai">
+    <span class="badge">قسم ٢</span>
+    <div class="sq-art">${char('lesson', 'char-sq')}</div>
+    <div class="sq-txt"><h3>فيديوهات الـ AI</h3><p>٥ فيديوهات ومعاهم المذكرات</p></div>
+    <span class="sq-ring">${pct(percent)}%</span>
+  </a>
+</div>`, { active: 'course' });
+}
+
+function youtubeView() {
+  return page(`<a class="back" href="#/course">→ رجوع</a>
+<section class="empty-card tone-sky">
+  ${char('empty-state', 'char-md')}
+  <h2>فيديوهات اليوتيوب</h2>
+  <p class="muted">لسه مفيش فيديوهات يوتيوب مضافة هنا. أول ما تتضاف هتلاقيها في المكان ده.</p>
 </section>`, { active: 'course' });
+}
+
+function aiView(s) {
+  const { done, total } = overallOf(s);
+  return page(`<a class="back" href="#/course">→ رجوع</a>
+<div class="sec-head">
+  <h2>فيديوهات الـ AI</h2>
+  <span class="pill">خلصت ${done} من ${total}</span>
+</div>
+<div class="cards ai-grid">
+${PARTS.map((p) => {
+  const pp = partPercent(s, p);
+  const pr = progressOf(s, p.id);
+  return `<div class="lesson-tile">
+    <a class="sq-card lesson-card" href="#/ai/${p.id}">
+      <span class="num-badge">${p.number}</span>
+      <div class="sq-art">${char(pr.completed ? 'course-complete' : p.pose, 'char-sq')}</div>
+      <div class="sq-txt"><h3>${esc(p.title)}</h3><p>${esc(p.subtitle)}</p></div>
+      ${bar(pp)}
+    </a>
+    <button class="note-btn" type="button" data-note="${p.id}">
+      ${char('pdf-notes', 'char-tiny')} <span>المذكرة</span>
+    </button>
+  </div>`;
+}).join('')}
+</div>`, { active: 'course' });
 }
 
 function partView(s, id) {
@@ -186,53 +210,59 @@ function partView(s, id) {
   const pr = progressOf(s, part.id);
   const idx = PARTS.findIndex((p) => p.id === part.id);
   const next = PARTS[idx + 1];
-  return page(`<a class="back" href="#/course">→ رجوع للكورس</a>
-<section class="card">
-  <div class="between">
-    <div class="part-head">
-      ${char(pr.completed ? 'lesson-complete' : (pr.position ? 'lesson-resume' : 'lesson'), 'char-sm')}
-      <h2>${esc(part.title)}</h2>
-    </div>
-    <span class="mono muted small">الجزء ${esc(part.number)}</span>
+  return page(`<a class="back" href="#/ai">→ رجوع لفيديوهات الـ AI</a>
+<section class="player-card">
+  <div class="part-head">
+    <span class="num-badge">${part.number}</span>
+    <h2>${esc(part.title)}</h2>
   </div>
   <div class="player">
-    <div class="ratio portrait"><div id="yt-holder"></div></div>
+    <div class="ratio portrait"><div id="video-holder"></div></div>
     <div class="player-foot">
       <span class="muted small" id="play-state">${pr.position ? `هيكمّل من ${fmtDur(pr.position)}` : 'لسه ما بدأتش'}</span>
-      <span class="mono small" id="play-pct">${pr.completed ? 'خلصته' : `${pct(pr.duration ? (pr.position / pr.duration) * 100 : 0)}%`}</span>
+      <span class="small strong" id="play-pct">${pr.completed ? 'خلصته ✓' : `${pct(pr.duration ? (pr.position / pr.duration) * 100 : 0)}%`}</span>
     </div>
   </div>
   ${bar(pr.duration ? Math.min(100, (pr.position / pr.duration) * 100) : 0, 'lg')}
-  <div class="notes">
-    <button class="btn primary" type="button" id="open-note">افتح المذكرة (PDF)</button>
-    <span class="muted small" id="note-state">${pr.noteOpens ? `فتحتها ${pr.noteOpens} مرة` : 'لسه ما فتحتهاش'}</span>
+</section>
+
+<section class="note-card">
+  <div class="note-in">
+    ${char('pdf-notes', 'char-sm')}
+    <div>
+      <h3>مذكرة الجزء ${part.number}</h3>
+      <p class="muted small" id="note-state">${pr.noteOpens ? `فتحتها ${pr.noteOpens} مرة` : 'لسه ما فتحتهاش'}</p>
+    </div>
+    <button class="btn primary" type="button" id="open-note">افتح المذكرة</button>
   </div>
-  <div class="row-btns">
-    ${next ? `<a class="btn ghost" href="#/part/${next.id}">الجزء اللي بعده</a>` : ''}
-  </div>
-</section>`, { active: 'course' });
+</section>
+
+<div class="row-btns">
+  ${next ? `<a class="btn ghost" href="#/ai/${next.id}">الجزء اللي بعده</a>` : ''}
+</div>`, { active: 'course' });
 }
 
 function statsView(s) {
   const { done, total, percent } = overallOf(s);
   const watched = PARTS.reduce((sum, p) => sum + (progressOf(s, p.id).position || 0), 0);
   const noteOpens = PARTS.reduce((sum, p) => sum + (progressOf(s, p.id).noteOpens || 0), 0);
-  return page(`<div class="between"><h2 class="page-h">إحصائياتي</h2>${char('progress', 'char-xs')}</div>
-<div class="grid four">
-  <div class="kpi"><span class="kpi-n">${pct(percent)}%</span><span class="kpi-l">تقدمك الكلي</span></div>
-  <div class="kpi"><span class="kpi-n">${fmtLong(watched)}</span><span class="kpi-l">وقت مشاهدة</span></div>
-  <div class="kpi"><span class="kpi-n">${done} / ${total}</span><span class="kpi-l">أجزاء خلصتها</span></div>
-  <div class="kpi"><span class="kpi-n">${noteOpens}</span><span class="kpi-l">مرة فتحت مذكرات</span></div>
+  return page(`<a class="back" href="#/course">→ رجوع</a>
+<div class="sec-head"><h2>إحصائياتي</h2>${char('progress', 'char-xs')}</div>
+<div class="cards kpi-grid">
+  <div class="kpi tone-lav"><span class="kpi-n">${pct(percent)}%</span><span class="kpi-l">تقدمك الكلي</span></div>
+  <div class="kpi tone-mint"><span class="kpi-n">${fmtLong(watched)}</span><span class="kpi-l">وقت مشاهدة</span></div>
+  <div class="kpi tone-sun"><span class="kpi-n">${done} / ${total}</span><span class="kpi-l">أجزاء خلصتها</span></div>
+  <div class="kpi tone-pink"><span class="kpi-n">${noteOpens}</span><span class="kpi-l">مرة فتحت مذكرات</span></div>
 </div>
-<section class="card">
+<section class="stat-card">
   <h3>التفاصيل جزء بجزء</h3>
   <div class="stat-list">
   ${PARTS.map((p) => {
     const pr = progressOf(s, p.id);
-    const percentPart = pr.duration ? Math.min(100, (pr.position / pr.duration) * 100) : (pr.completed ? 100 : 0);
+    const pp = partPercent(s, p);
     return `<div class="stat-row">
-      <div class="stat-head"><span>${p.number}. ${esc(p.title)}</span><span class="mono">${pct(percentPart)}%</span></div>
-      ${bar(percentPart)}
+      <div class="stat-head"><span>${p.number}. ${esc(p.title)}</span><span class="strong">${pct(pp)}%</span></div>
+      ${bar(pp)}
       <div class="stat-meta">
         <span>وقف عند ${pr.position ? fmtDur(pr.position) : '—'}</span>
         <span>المذكرة ${pr.noteOpens ? `فتحتها ${pr.noteOpens} مرة` : 'ما فتحتهاش'}</span>
@@ -244,48 +274,19 @@ function statsView(s) {
 </section>`, { active: 'stats' });
 }
 
-function adminView() {
-  const list = Object.values(state.students).sort((a, b) => overallOf(b).percent - overallOf(a).percent);
-  return page(`<div class="between"><h2 class="page-h">الطلاب (${list.length})</h2>${char('admin', 'char-xs')}</div>
-${list.length === 0 ? `<section class="card center">${char('empty-state', 'char-md')}<p class="muted">مفيش طلاب على الجهاز ده لسه. اعمل حساب من صفحة الدخول وشوفه هنا.</p></section>` : ''}
-<section class="card">
-  <div class="table-wrap">
-    <table>
-      <thead><tr><th>الطالب</th><th>الكود</th><th>التقدم</th><th>خلص</th><th>مذكرات</th></tr></thead>
-      <tbody>
-      ${list.map((st) => {
-        const o = overallOf(st);
-        const notes = PARTS.reduce((n, p) => n + (progressOf(st, p.id).noteOpens || 0), 0);
-        return `<tr>
-          <td>${esc(st.name)}</td>
-          <td class="mono small">${esc(st.code)}</td>
-          <td class="w-140">${bar(o.percent)}<span class="pct">${pct(o.percent)}%</span></td>
-          <td class="mono">${o.done}/${o.total}</td>
-          <td class="mono">${notes}</td>
-        </tr>`;
-      }).join('')}
-      </tbody>
-    </table>
-  </div>
-  <p class="muted small" style="margin-top:12px">في النسخة التجريبية دي، لوحة التحكم بتقرأ بيانات المتصفح اللي إنت شغال عليه بس.</p>
-</section>`, { active: 'admin', admin: true });
-}
-
 function notFound() {
-  return page(`<section class="card center">${char('not-found', 'char-md')}<h2>الصفحة مش موجودة</h2><p class="muted">ارجع للكورس.</p><a class="btn primary" href="#/course">الكورس</a></section>`);
+  return page(`<section class="empty-card tone-pink">${char('not-found', 'char-md')}<h2>الصفحة مش موجودة</h2><p class="muted">ارجع للكورس.</p><a class="btn primary" href="#/course">الكورس</a></section>`);
 }
 
 // ---------- player ----------
-let ticker = null;
-
 function mountPlayer(s, part) {
-  const holder = document.getElementById('yt-holder');
+  const holder = document.getElementById('video-holder');
   if (!holder) return;
   const pr = progressOf(s, part.id);
   const start = Math.max(0, Math.floor(pr.position || 0));
   const stateEl = document.getElementById('play-state');
   const pctEl = document.getElementById('play-pct');
-  const bars = document.querySelectorAll('.card .bar.lg');
+  const bars = document.querySelectorAll('.player-card .bar.lg');
 
   const persist = (position, duration, completed) => {
     const st = state.students[s.code];
@@ -312,7 +313,6 @@ function mountPlayer(s, part) {
       if (stateEl) stateEl.textContent = `هيكمّل من ${fmtDur(start)}`;
     }
   });
-
   v.addEventListener('error', () => {
     holder.innerHTML = '<p class="player-err">الفيديو مش راضي يتحمّل دلوقتي — جرّب تحديث الصفحة.</p>';
   });
@@ -324,160 +324,139 @@ function mountPlayer(s, part) {
     if (!dur) return;
     const done = pos / dur >= 0.9;
     if (stateEl) stateEl.textContent = `واقف عند ${fmtDur(pos)} من ${fmtDur(dur)}`;
-    if (pctEl) pctEl.textContent = done ? 'خلصته' : `${pct(Math.min(100, (pos / dur) * 100))}%`;
+    if (pctEl) pctEl.textContent = done ? 'خلصته ✓' : `${pct(Math.min(100, (pos / dur) * 100))}%`;
     bars.forEach((b) => { const sp = b.querySelector('span'); if (sp) sp.style.width = `${Math.min(100, (pos / dur) * 100)}%`; });
-    if (Math.abs(pos - last) >= 4 || (done && last < 0)) { last = pos; persist(pos, dur, done); }
+    if (Math.abs(pos - last) >= 4) { last = pos; persist(pos, dur, done); }
   };
   v.addEventListener('timeupdate', tick);
   v.addEventListener('pause', tick);
   v.addEventListener('ended', () => {
     const dur = v.duration || 0;
     if (!dur) return;
-    if (pctEl) pctEl.textContent = 'خلصته';
+    if (pctEl) pctEl.textContent = 'خلصته ✓';
     bars.forEach((b) => { const sp = b.querySelector('span'); if (sp) sp.style.width = '100%'; });
     persist(dur, dur, true);
   });
 }
 
+// ---------- notes ----------
+function openNote(partId) {
+  const part = PARTS.find((p) => p.id === Number(partId));
+  const s = student();
+  if (!part || !s) return;
+  const st = state.students[s.code];
+  const pr = progressOf(st, part.id);
+  st.progress = st.progress || {};
+  st.progress[part.id] = { ...pr, noteOpens: (pr.noteOpens || 0) + 1 };
+  save(state);
+  const el = document.getElementById('note-state');
+  if (el) el.textContent = `فتحتها ${st.progress[part.id].noteOpens} مرة`;
+  window.open(`./${part.note}`, '_blank', 'noopener');
+}
+
 // ---------- router ----------
 function route() {
-  clearInterval(ticker);
-  ticker = null;
-
   const hash = location.hash.replace(/^#\/?/, '');
   const [head, arg] = hash.split('/');
   const app = document.getElementById('app');
   const s = student();
 
-  if (!head) { app.innerHTML = loginView(); bindLogin(); return; }
-  if (head === 'admin') { app.innerHTML = adminView(); bindCommon(); return; }
+  if (!head) { app.innerHTML = loginView(); bindLogin(); bindTheme(); return; }
   if (!s) { location.hash = '#/'; return; }
-  if (head === 'code') { app.innerHTML = codeView(s); bindCommon(); bindCopy(s); return; }
-  if (head === 'course') { app.innerHTML = courseView(s); bindCommon(); return; }
-  if (head === 'part') { app.innerHTML = partView(s, arg); bindCommon(); const part = PARTS.find((p) => p.id === Number(arg)); if (part) { mountPlayer(s, part); bindNote(s, part); } return; }
-  if (head === 'stats') { app.innerHTML = statsView(s); bindCommon(); return; }
-  app.innerHTML = notFound(); bindCommon();
-}
-
-function bindCommon() {
-  const seg = document.querySelector('[data-seg]');
-  if (seg) {
-    const buttons = seg.querySelectorAll('.seg-btn');
-    const panels = document.querySelectorAll('.panel');
-    const show = (key) => {
-      buttons.forEach((b) => b.setAttribute('aria-selected', b.getAttribute('data-key') === key ? 'true' : 'false'));
-      panels.forEach((p) => p.classList.toggle('on', p.getAttribute('data-panel') === key));
-    };
-    buttons.forEach((b) => b.addEventListener('click', () => show(b.getAttribute('data-key'))));
+  if (head === 'code') { app.innerHTML = codeView(s); bindTheme(); bindCopy(s); return; }
+  if (head === 'course') { app.innerHTML = courseView(s); bindTheme(); return; }
+  if (head === 'youtube') { app.innerHTML = youtubeView(); bindTheme(); return; }
+  if (head === 'ai' && !arg) { app.innerHTML = aiView(s); bindTheme(); bindNotes(); return; }
+  if (head === 'ai') {
+    app.innerHTML = partView(s, arg);
+    bindTheme();
+    const part = PARTS.find((p) => p.id === Number(arg));
+    if (part) { mountPlayer(s, part); bindNotePage(part); }
+    return;
   }
-  document.querySelectorAll('[data-theme-toggle]').forEach((b) => setThemeIcon(b));
+  if (head === 'stats') { app.innerHTML = statsView(s); bindTheme(); return; }
+  app.innerHTML = notFound(); bindTheme();
 }
 
-function bindLogin() {
-  bindCommon();
-  const join = document.getElementById('join-form');
-  if (join) join.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const name = String(new FormData(join).get('name') || '').trim();
-    if (name.length < 2) return;
-    let code = randCode();
-    while (state.students[code]) code = randCode();
-    state.students[code] = { name, code, progress: {} };
-    state.current = code;
-    save(state);
-    location.hash = '#/code';
+function bindTheme() {
+  const b = document.querySelector('[data-theme-toggle]');
+  if (!b) return;
+  const paint = () => {
+    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    b.textContent = dark ? '☀' : '☾';
+    b.setAttribute('aria-label', dark ? 'الوضع الفاتح' : 'الوضع الليلي');
+  };
+  paint();
+  b.onclick = () => {
+    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark');
+    try { localStorage.setItem(THEME_KEY, dark ? 'light' : 'dark'); } catch {}
+    paint();
+  };
+}
+
+function bindNotes() {
+  document.querySelectorAll('[data-note]').forEach((btn) => {
+    btn.addEventListener('click', () => openNote(btn.getAttribute('data-note')));
   });
-  const login = document.getElementById('login-form');
-  if (login) login.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const raw = String(new FormData(login).get('code') || '');
-    const digits = normCode(raw);
-    const hit = Object.keys(state.students).find((c) => normCode(c) === digits);
-    if (!hit) {
-      document.getElementById('app').innerHTML = loginView('الكود مش معروف على الجهاز ده. لو أول مرة، اختار «أول مرة».');
-      bindLogin();
-      return;
-    }
-    state.current = hit;
-    save(state);
-    location.hash = '#/course';
-  });
+}
+
+function bindNotePage(part) {
+  const btn = document.getElementById('open-note');
+  if (btn) btn.addEventListener('click', () => openNote(part.id));
 }
 
 function bindCopy(s) {
   const btn = document.getElementById('copy-code');
+  const note = document.getElementById('copy-note');
   if (!btn) return;
-  btn.addEventListener('click', () => {
-    const note = document.getElementById('copy-note');
-    navigator.clipboard.writeText(s.code).then(
-      () => { note.textContent = 'اتنسخ'; },
-      () => { note.textContent = 'اكتبه بإيدك: ' + s.code; },
-    );
+  btn.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(s.code); if (note) note.textContent = 'اتنسخ ✓'; }
+    catch { if (note) note.textContent = 'اكتبه بإيدك: ' + s.code; }
   });
 }
 
-function bindNote(s, part) {
-  const btn = document.getElementById('open-note');
-  if (!btn) return;
-  btn.addEventListener('click', () => {
-    const st = state.students[s.code];
-    const pr = progressOf(st, part.id);
-    st.progress = st.progress || {};
-    st.progress[part.id] = { ...pr, noteOpens: (pr.noteOpens || 0) + 1 };
-    save(state);
-    const el = document.getElementById('note-state');
-    if (el) el.textContent = `فتحتها ${st.progress[part.id].noteOpens} مرة`;
-    window.open(`./${part.note}`, '_blank', 'noopener');
-  });
+function bindLogin() {
+  const seg = document.querySelector('[data-seg]');
+  if (seg) {
+    seg.querySelectorAll('[data-key]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        seg.querySelectorAll('[data-key]').forEach((b) => b.setAttribute('aria-selected', String(b === btn)));
+        document.querySelectorAll('[data-panel]').forEach((p) => p.classList.toggle('on', p.getAttribute('data-panel') === btn.getAttribute('data-key')));
+      });
+    });
+  }
+  bindTheme();
+
+  const join = document.getElementById('join-form');
+  if (join) {
+    join.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = String(new FormData(join).get('name') || '').trim();
+      if (name.length < 2) { document.getElementById('app').innerHTML = loginView('اكتب اسمك الأول.'); bindLogin(); return; }
+      let code = randCode();
+      while (Object.values(state.students).some((x) => x.code === code)) code = randCode();
+      state.students[code] = { name, code, progress: {}, joined: Date.now() };
+      state.current = code;
+      save(state);
+      location.hash = '#/code';
+    });
+  }
+
+  const login = document.getElementById('login-form');
+  if (login) {
+    login.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const raw = String(new FormData(login).get('code') || '');
+      const want = normCode(raw);
+      const hit = Object.values(state.students).find((x) => normCode(x.code) === want);
+      if (!hit) { document.getElementById('app').innerHTML = loginView('الكود مش مظبوط. جرّب تاني أو ابدأ من "أول مرة".'); bindLogin(); return; }
+      state.current = hit.code;
+      save(state);
+      location.hash = '#/course';
+    });
+  }
 }
 
-// ---------- theme ----------
-function setThemeIcon(b) {
-  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-  b.textContent = dark ? '☀' : '☾';
-  b.setAttribute('aria-pressed', dark ? 'true' : 'false');
-  b.setAttribute('aria-label', dark ? 'الوضع الفاتح' : 'الوضع الليلي');
-}
-function paint(theme) {
-  document.documentElement.setAttribute('data-theme', theme);
-  document.querySelectorAll('[data-theme-toggle]').forEach(setThemeIcon);
-}
-document.addEventListener('click', (e) => {
-  const btn = e.target.closest ? e.target.closest('[data-theme-toggle]') : null;
-  if (!btn) return;
-  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-  try { localStorage.setItem(THEME_KEY, next); } catch {}
-  paint(next);
-});
-
-// ---------- code background ----------
-(function codebg() {
-  const track = document.querySelector('.codebg-track');
-  if (!track) return;
-  const lines = [
-    "const parts = await db.query('select * from parts order by number');",
-    "for (const s of students) progress.set(s.id, { done: 0, total: parts.length });",
-    "function markComplete(id) { return api.post('/progress/' + id + '/complete'); }",
-    "if (watched / duration >= 0.9) emit('complete', { part: id });",
-    "db.exec('create table students (id text primary key, code text unique)');",
-    "const pct = Math.round((done / total) * 100);",
-    "await notes.open(part.note_file, { student: s.id, at: Date.now() });",
-    "return { ok: true, students: 47, watched: '12 س 40 د' };",
-    "app.use('/assets', serveStatic('./public', { maxAge: '7d' }));",
-    "const theme = localStorage.getItem('cs104-theme') || 'light';",
-    "students.sort((a, b) => b.percent - a.percent);",
-    "// cs104 · lecture 03 · progress sync",
-  ];
-  const html = lines.map((l) => '<span>' + l.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</span>').join('');
-  track.innerHTML = html + html;
-})();
-
-// ---------- boot ----------
-(function boot() {
-  let saved = null;
-  try { saved = localStorage.getItem(THEME_KEY); } catch {}
-  const initial = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-  paint(initial);
-  window.addEventListener('hashchange', route);
-  route();
-})();
+window.addEventListener('hashchange', route);
+route();
