@@ -277,6 +277,17 @@ function statsView(s) {
     </div>`;
   }).join('')}
   </div>
+</section>
+<section class="stat-card">
+  <button class="btn ghost" type="button" id="delete-account" aria-controls="delete-confirm" aria-expanded="false">حذف حسابي</button>
+  <div id="delete-confirm" hidden>
+    <p class="muted">لو حذفت حسابك، هيتحذف تقدّمك وكود دخولك نهائيًا.</p>
+    <div class="row-btns">
+      <button class="btn primary" type="button" id="delete-confirm-button">احذف حسابي نهائيًا</button>
+      <button class="btn ghost" type="button" id="delete-cancel">إلغاء</button>
+    </div>
+    <p class="alert" id="delete-status" role="alert" hidden></p>
+  </div>
 </section>`, { active: 'stats' });
 }
 
@@ -410,6 +421,40 @@ function sync(action) {
     status.hidden = false;
     status.textContent = 'تعذّر حفظ آخر تحديث. تحقّق من الاتصال وجرّب تاني.';
   });
+}
+
+function bindDeleteAccount(s) {
+  const toggle = document.getElementById('delete-account');
+  const panel = document.getElementById('delete-confirm');
+  const confirm = document.getElementById('delete-confirm-button');
+  const cancel = document.getElementById('delete-cancel');
+  const status = document.getElementById('delete-status');
+
+  function show(open) {
+    panel.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    status.hidden = true;
+    if (open) cancel.focus();
+    else toggle.focus();
+  }
+
+  toggle.onclick = () => show(panel.hidden);
+  cancel.onclick = () => show(false);
+  confirm.onclick = async () => {
+    toggle.disabled = confirm.disabled = cancel.disabled = true;
+    status.hidden = true;
+    try {
+      await CS104DB.deleteAccount(s);
+      currentStudent = null;
+      if (location.hash === '#/') route();
+      else location.hash = '#/';
+    } catch (error) {
+      status.textContent = error instanceof TypeError ? 'تعذّر الاتصال. جرّب تاني.' : error.message;
+      status.hidden = false;
+    } finally {
+      toggle.disabled = confirm.disabled = cancel.disabled = false;
+    }
+  };
 }
 
 function bindTheme() {

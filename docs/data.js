@@ -80,6 +80,15 @@
     save(data);
   }
 
+  async function deleteAccount(student) {
+    if (hosted) return api('account/delete', { studentId: student.id, confirm: true });
+    const data = load();
+    if (data.current !== student.code) throw new Error('الحساب اتغيّر. حدّث الصفحة وجرّب تاني.');
+    delete data.students[student.code];
+    data.current = null;
+    save(data);
+  }
+
   function saveLegacy(student) {
     const data = load();
     if (!Object.hasOwn(data.students, student.code)) return;
@@ -88,7 +97,7 @@
   }
 
   window.CS104DB = {
-    PARTS, hosted, me, register, login, logout,
+    PARTS, hosted, me, register, login, logout, deleteAccount,
     track: (student, part, data) => hosted ? api('progress', { part, ...data, studentId: student.id }, true) : saveLegacy(student),
     note: (student, part) => hosted ? api('note', { part, studentId: student.id }, true) : saveLegacy(student),
     recordVisit: () => hosted ? api('visit', {}, true) : null,

@@ -239,6 +239,13 @@ async function api(request, env, url) {
   if (route === 'POST /api/visit') return recordVisit(env, request, student);
   if (!student) return fail(401, 'ادخل بكود حسابك أولاً.');
   if (route === 'GET /api/me') return json(await profile(env, student));
+  if (route === 'POST /api/account/delete') {
+    const data = await readBody(request);
+    if (data?.confirm !== true) return fail(400, 'أكّد حذف حسابك أولًا.');
+    if (data.studentId !== student.id) return fail(409, 'الحساب اتغيّر. حدّث الصفحة وجرّب تاني.');
+    await db.prepare('DELETE FROM cs104_students WHERE id = ?').bind(student.id).run();
+    return json({ deleted: true }, 200, cookie(HOST_SESSION, '', 0));
+  }
   if (route === 'POST /api/progress' || route === 'POST /api/note') {
     const data = await readBody(request);
     if (data?.studentId !== student.id) return fail(409, 'الحساب اتغيّر. حدّث الصفحة وجرّب تاني.');
