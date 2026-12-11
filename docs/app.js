@@ -2,11 +2,11 @@
 // Same look as the Node app, with the data kept in this browser (demo mode).
 
 const PARTS = [
-  { id: 1, number: 1, title: 'لغة الآلة', subtitle: 'الجيل الأول من لغات البرمجة: أصفار وآحاد وأوامر المعالج', youtube: 'jNQXAC9IVRw', note: 'cs104-01-machine-code.pdf' },
-  { id: 2, number: 2, title: 'لغة التجميع (Assembly)', subtitle: 'الجيل الثاني: أسماء بدل الأرقام، ومعالج لسه قريب', youtube: 'jNQXAC9IVRw', note: 'cs104-02-assembly.pdf' },
-  { id: 3, number: 3, title: 'اللغات الإجرائية (Procedural)', subtitle: 'الجيل الثالث: خطوات مرتبة، وكود يشبه الكلام', youtube: 'jNQXAC9IVRw', note: 'cs104-03-procedural.pdf' },
-  { id: 4, number: 4, title: 'البرمجة الكائنية (OOP)', subtitle: 'الجيل الرابع: قوالب وكائنات بدل أوامر متفرقة', youtube: 'jNQXAC9IVRw', note: 'cs104-04-oop.pdf' },
-  { id: 5, number: 5, title: 'منخفضة المستوى مقابل عالية المستوى', subtitle: 'قريب من الجهاز ولا بعيد عنه، ومين في النص', youtube: 'jNQXAC9IVRw', note: 'cs104-05-levels.pdf' },
+  { id: 1, number: 1, title: 'لغة الآلة', subtitle: 'الجيل الأول من لغات البرمجة: أصفار وآحاد وأوامر المعالج', video: 'assets/videos/part1.mp4', note: 'assets/notes/part1.pdf' },
+  { id: 2, number: 2, title: 'لغة التجميع (Assembly)', subtitle: 'الجيل الثاني: أسماء بدل الأرقام، ومعالج لسه قريب', video: 'assets/videos/part2.mp4', note: 'assets/notes/part2.pdf' },
+  { id: 3, number: 3, title: 'اللغات الإجرائية (Procedural)', subtitle: 'الجيل الثالث: خطوات مرتبة، وكود يشبه الكلام', video: 'assets/videos/part3.mp4', note: 'assets/notes/part3.pdf' },
+  { id: 4, number: 4, title: 'البرمجة الكائنية (OOP)', subtitle: 'الجيل الرابع: قوالب وكائنات بدل أوامر متفرقة', video: 'assets/videos/part4.mp4', note: 'assets/notes/part4.pdf' },
+  { id: 5, number: 5, title: 'منخفضة المستوى مقابل عالية المستوى', subtitle: 'قريب من الجهاز ولا بعيد عنه، ومين في النص', video: 'assets/videos/part5.mp4', note: 'assets/notes/part5.pdf' },
 ];
 
 const KEY = 'cs104-static-v1';
@@ -196,7 +196,7 @@ function partView(s, id) {
     <span class="mono muted small">الجزء ${esc(part.number)}</span>
   </div>
   <div class="player">
-    <div class="ratio"><div id="yt-holder"></div></div>
+    <div class="ratio portrait"><div id="yt-holder"></div></div>
     <div class="player-foot">
       <span class="muted small" id="play-state">${pr.position ? `هيكمّل من ${fmtDur(pr.position)}` : 'لسه ما بدأتش'}</span>
       <span class="mono small" id="play-pct">${pr.completed ? 'خلصته' : `${pct(pr.duration ? (pr.position / pr.duration) * 100 : 0)}%`}</span>
@@ -276,33 +276,20 @@ function notFound() {
 }
 
 // ---------- player ----------
-let ytPlayer = null;
 let ticker = null;
 
-function loadYouTubeApi() {
-  return new Promise((resolve) => {
-    if (window.YT && window.YT.Player) return resolve(window.YT);
-    const tag = document.createElement('script');
-    tag.src = 'https://www.youtube.com/iframe_api';
-    tag.onerror = () => resolve(null);
-    window.onYouTubeIframeAPIReady = () => resolve(window.YT);
-    document.head.appendChild(tag);
-    setTimeout(() => resolve(window.YT || null), 6000);
-  });
-}
-
-async function mountPlayer(s, part) {
+function mountPlayer(s, part) {
   const holder = document.getElementById('yt-holder');
   if (!holder) return;
   const pr = progressOf(s, part.id);
   const start = Math.max(0, Math.floor(pr.position || 0));
-  const yt = await loadYouTubeApi();
   const stateEl = document.getElementById('play-state');
   const pctEl = document.getElementById('play-pct');
   const bars = document.querySelectorAll('.card .bar.lg');
 
   const persist = (position, duration, completed) => {
     const st = state.students[s.code];
+    if (!st) return;
     const prev = progressOf(st, part.id);
     st.progress = st.progress || {};
     st.progress[part.id] = {
@@ -315,31 +302,40 @@ async function mountPlayer(s, part) {
     save(state);
   };
 
-  if (!yt || !yt.Player) {
-    holder.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${part.youtube}?rel=0" title="${esc(part.title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
-    return;
-  }
+  holder.innerHTML = `<video id="lesson-video" src="./${part.video}" controls playsinline preload="metadata" title="${esc(part.title)}"></video>`;
+  const v = document.getElementById('lesson-video');
+  if (!v) return;
 
-  ytPlayer = new yt.Player(holder, {
-    videoId: part.youtube,
-    playerVars: { rel: 0, start, playsinline: 1 },
-    events: {
-      onReady: (ev) => {
-        clearInterval(ticker);
-        ticker = setInterval(() => {
-          try {
-            const pos = ev.target.getCurrentTime();
-            const dur = ev.target.getDuration();
-            if (!dur) return;
-            const done = pos / dur >= 0.9;
-            if (stateEl) stateEl.textContent = `واقف عند ${fmtDur(pos)} من ${fmtDur(dur)}`;
-            if (pctEl) pctEl.textContent = done ? 'خلصته' : `${pct(Math.min(100, (pos / dur) * 100))}%`;
-            bars.forEach((b) => { const sp = b.querySelector('span'); if (sp) sp.style.width = `${Math.min(100, (pos / dur) * 100)}%`; });
-            persist(pos, dur, done);
-          } catch {}
-        }, 5000);
-      },
-    },
+  v.addEventListener('loadedmetadata', () => {
+    if (start > 2 && v.duration && start < v.duration - 5) {
+      v.currentTime = start;
+      if (stateEl) stateEl.textContent = `هيكمّل من ${fmtDur(start)}`;
+    }
+  });
+
+  v.addEventListener('error', () => {
+    holder.innerHTML = '<p class="player-err">الفيديو مش راضي يتحمّل دلوقتي — جرّب تحديث الصفحة.</p>';
+  });
+
+  let last = -1;
+  const tick = () => {
+    const pos = v.currentTime || 0;
+    const dur = v.duration || 0;
+    if (!dur) return;
+    const done = pos / dur >= 0.9;
+    if (stateEl) stateEl.textContent = `واقف عند ${fmtDur(pos)} من ${fmtDur(dur)}`;
+    if (pctEl) pctEl.textContent = done ? 'خلصته' : `${pct(Math.min(100, (pos / dur) * 100))}%`;
+    bars.forEach((b) => { const sp = b.querySelector('span'); if (sp) sp.style.width = `${Math.min(100, (pos / dur) * 100)}%`; });
+    if (Math.abs(pos - last) >= 4 || (done && last < 0)) { last = pos; persist(pos, dur, done); }
+  };
+  v.addEventListener('timeupdate', tick);
+  v.addEventListener('pause', tick);
+  v.addEventListener('ended', () => {
+    const dur = v.duration || 0;
+    if (!dur) return;
+    if (pctEl) pctEl.textContent = 'خلصته';
+    bars.forEach((b) => { const sp = b.querySelector('span'); if (sp) sp.style.width = '100%'; });
+    persist(dur, dur, true);
   });
 }
 
@@ -347,8 +343,6 @@ async function mountPlayer(s, part) {
 function route() {
   clearInterval(ticker);
   ticker = null;
-  if (ytPlayer && ytPlayer.destroy) { try { ytPlayer.destroy(); } catch {} }
-  ytPlayer = null;
 
   const hash = location.hash.replace(/^#\/?/, '');
   const [head, arg] = hash.split('/');
@@ -433,7 +427,7 @@ function bindNote(s, part) {
     save(state);
     const el = document.getElementById('note-state');
     if (el) el.textContent = `فتحتها ${st.progress[part.id].noteOpens} مرة`;
-    window.open(`data:text/plain;charset=utf-8,${encodeURIComponent('مذكرة ' + part.title + '\n\nدي نسخة تجريبية على GitHub Pages — الملف الحقيقي موجود على السيرفر.')}`, '_blank');
+    window.open(`./${part.note}`, '_blank', 'noopener');
   });
 }
 
