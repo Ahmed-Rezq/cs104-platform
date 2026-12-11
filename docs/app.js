@@ -134,7 +134,6 @@ function codeView(s) {
   <h2>أهلاً ${esc(s.name)}</h2>
   <p class="muted">ده كودك. احفظه، هو اللي هتدخل بيه بعد كده.</p>
   <div class="code-box">${esc(s.code)}</div>
-  <p class="muted small">لو نسيت الكود، اطلبه من المدرّس.</p>
   <div class="row-btns" style="justify-content:center">
     <a class="btn primary" href="#/course">يلا نبدأ</a>
     <button class="btn ghost" type="button" id="copy-code">انسخ الكود</button>
