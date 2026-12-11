@@ -1,6 +1,3 @@
-// CS104 — static build for GitHub Pages (playful pastel edition).
-// Student data lives in this browser (demo mode).
-
 const PARTS = CS104DB.PARTS;
 
 
@@ -13,28 +10,12 @@ const YT = [
   { id: 5, ar: { vid: '9GU_CihruBk', ch: 'Teeriak', dur: '٧ د' }, en: { vid: 'usjemTADl_Q', ch: 'Mr Moore', dur: '٤ د' } },
 ];
 
-const KEY = 'cs104-static-v1';
 const THEME_KEY = 'cs104-theme';
-const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-// ---------- state ----------
-function load() {
-  try { return JSON.parse(localStorage.getItem(KEY)) || { students: {}, current: null }; }
-  catch { return { students: {}, current: null }; }
-}
-function save(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} }
-let state = load();
+let currentStudent = null;
+let disposePlayer = null;
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = (n) => Math.round(Number(n) || 0);
-const randCode = () => {
-  const pick = (n) => Array.from({ length: n }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
-  return `CS104-${pick(4)}-${pick(4)}`;
-};
-const normCode = (s) => String(s || '')
-  .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-  .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0))
-  .toUpperCase().replace(/[^A-Z0-9]/g, '');
 const fmtDur = (sec) => {
   const s = Math.max(0, Math.round(Number(sec) || 0));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -50,7 +31,7 @@ const bar = (value, cls = '') => {
   return `<div class="bar ${cls}"><span style="width:${v}%"></span></div>`;
 };
 
-function student() { return state.current ? state.students[state.current] || null : null; }
+function student() { return currentStudent; }
 function progressOf(s, partId) { return (s && s.progress && s.progress[partId]) || { position: 0, duration: 0, played: 0, completed: false }; }
 function partPercent(s, p) {
   const pr = progressOf(s, p.id);
@@ -71,7 +52,7 @@ function topbar(active) {
     <nav class="nav">${item('#/course', 'الكورس', 'course')}${item('#/stats', 'إحصائياتي', 'stats')}</nav>
     <div class="top-actions">
       <button class="icon-btn" type="button" data-theme-toggle aria-label="تغيير الوضع">☾</button>
-      <a class="icon-btn" href="#/" aria-label="خروج">خروج</a>
+      <button class="icon-btn" id="logout" type="button">خروج</button>
     </div>
   </div>
 </header>`;
@@ -80,6 +61,7 @@ function topbar(active) {
 function page(html, { nav = true, active = '' } = {}) {
   return `${nav ? topbar(active) : ''}
 <main class="wrap">${html}</main>
+<p id="sync-status" class="wrap hint" role="status" hidden></p>
 <footer class="foot">CS104 · منصة الكورس</footer>`;
 }
 
@@ -105,17 +87,23 @@ function loginView(error) {
         <div class="panel on" data-panel="new" role="tabpanel">
           <form id="join-form" class="stack">
             <label class="field"><span>اسمك</span><input name="name" required maxlength="60" autocomplete="name" placeholder="اكتب اسمك"></label>
-            <p class="hint">المنصة هتديك كود تحتفظ بيه وتدخل بيه في أي وقت.</p>
+            <p class="hint">${CS104DB.hosted ? 'المنصة هتديك كود تحتفظ بيه وتدخل بيه من أي جهاز.' : 'الكود القديم والتقدّم محفوظين في المتصفح ده.'}</p>
             <button class="btn primary wide" type="submit">اعمل حسابي واستلم الكود</button>
           </form>
         </div>
         <div class="panel" data-panel="code" role="tabpanel">
           <form id="login-form" class="stack">
-            <label class="field"><span>الكود</span><input name="code" required maxlength="30" placeholder="CS104-XXXX-XXXX" dir="ltr" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
+            <label class="field"><span>الكود</span><input name="code" required maxlength="40" placeholder="CS104-…" dir="ltr" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
             <p class="hint">الكود بيبدأ بـ CS104، احتفظ بيه في مكان آمن.</p>
             <button class="btn primary wide" type="submit">دخول</button>
           </form>
         </div>
+        ${CS104DB.hosted ? `<form id="import-form" class="stack">
+          <label class="field"><span>عندي تقدّم من المنصة القديمة</span><input name="file" type="file" accept=".json,application/json" required></label>
+          <button class="btn ghost" type="submit">استورد تقدّمي</button>
+          <a class="sb-link" href="https://ahmed-rezq.github.io/cs104-platform/">افتح النسخة القديمة لتنزيل التقدّم</a>
+        </form>` : '<p class="hint"><a class="sb-link" href="https://cs104-platform.medvo-4145.chatgpt.site/">افتح المنصة الجديدة للحفظ من أي جهاز</a></p>'}
+        <p class="hint" id="auth-status" role="status"></p>
       </div>
     </section>
   </div>
@@ -145,6 +133,7 @@ function studentBox(s) {
       <span class="sb-label">بيانات الطالب</span>
       <h2>${esc(s.name)}</h2>
       <div class="sb-code" dir="ltr">${esc(s.code)}</div>
+      ${CS104DB.hosted ? '' : '<button class="btn ghost" id="export-progress" type="button">نزّل تقدّمي</button> <a class="sb-link" href="https://cs104-platform.medvo-4145.chatgpt.site/">المنصة الجديدة</a>'}
     </div>
     <div class="sb-side">
       <span class="sb-pct">${pct(percent)}%</span>
@@ -312,8 +301,8 @@ function mountPlayer(s, part) {
   const bars = document.querySelectorAll('.player-card .bar.lg');
 
   const persist = (position, duration, completed) => {
-    const st = state.students[s.code];
-    if (!st) return;
+    if (student() !== s) return;
+    const st = s;
     const prev = progressOf(st, part.id);
     st.progress = st.progress || {};
     st.progress[part.id] = {
@@ -323,7 +312,7 @@ function mountPlayer(s, part) {
       noteOpens: prev.noteOpens || 0,
       completed: completed || prev.completed || false,
     };
-    save(state);
+    sync(() => CS104DB.track(st, part.id, st.progress[part.id]));
   };
 
   holder.innerHTML = `<video id="lesson-video" src="./${part.video}" poster="./${part.poster}" controls playsinline preload="metadata" title="${esc(part.title)}"></video>`;
@@ -343,7 +332,7 @@ function mountPlayer(s, part) {
   });
 
   let last = -1;
-  const tick = () => {
+  const tick = (event) => {
     const pos = v.currentTime || 0;
     const dur = v.duration || 0;
     if (!dur) return;
@@ -351,9 +340,21 @@ function mountPlayer(s, part) {
     if (stateEl) stateEl.textContent = `واقف عند ${fmtDur(pos)} من ${fmtDur(dur)}`;
     if (pctEl) pctEl.textContent = done ? 'خلصته ✓' : `${pct(Math.min(100, (pos / dur) * 100))}%`;
     bars.forEach((b) => { const sp = b.querySelector('span'); if (sp) sp.style.width = `${Math.min(100, (pos / dur) * 100)}%`; });
-    if (Math.abs(pos - last) >= 4) { last = pos; persist(pos, dur, done); }
+    if ((event.type === 'pause' && pos !== last) || Math.abs(pos - last) >= 10) { last = pos; persist(pos, dur, done); }
   };
   v.addEventListener('timeupdate', tick);
+  const flush = () => {
+    if (v.duration && v.currentTime > 0 && v.currentTime !== last) {
+      last = v.currentTime;
+      persist(last, v.duration, last / v.duration >= 0.9);
+    }
+  };
+  window.addEventListener('pagehide', flush);
+  disposePlayer = () => {
+    flush();
+    window.removeEventListener('pagehide', flush);
+    disposePlayer = null;
+  };
   v.addEventListener('pause', tick);
   v.addEventListener('ended', () => {
     const dur = v.duration || 0;
@@ -369,11 +370,11 @@ function openNote(partId) {
   const part = PARTS.find((p) => p.id === Number(partId));
   const s = student();
   if (!part || !s) return;
-  const st = state.students[s.code];
+  const st = s;
   const pr = progressOf(st, part.id);
   st.progress = st.progress || {};
   st.progress[part.id] = { ...pr, noteOpens: (pr.noteOpens || 0) + 1 };
-  save(state);
+  sync(() => CS104DB.note(st, part.id));
   const el = document.getElementById('note-state');
   if (el) el.textContent = `فتحتها ${st.progress[part.id].noteOpens} مرة`;
   window.open(`./${part.note}`, '_blank', 'noopener');
@@ -381,16 +382,21 @@ function openNote(partId) {
 
 // ---------- router ----------
 function route() {
+  disposePlayer?.();
   const hash = location.hash.replace(/^#\/?/, '');
   const [head, arg] = hash.split('/');
   const app = document.getElementById('app');
   const s = student();
-  if (s) { s.lastActive = Date.now(); save(state); }
-
-  if (!head) { app.innerHTML = loginView(); bindLogin(); bindTheme(); return; }
+  if (!head && s) { location.hash = '#/course'; return; }
+  if (!head) { app.innerHTML = loginView(); bindLogin(); return; }
   if (!s) { location.hash = '#/'; return; }
   if (head === 'code') { app.innerHTML = codeView(s); bindTheme(); bindCopy(s); return; }
-  if (head === 'course') { app.innerHTML = courseView(s); bindTheme(); return; }
+  if (head === 'course') {
+    app.innerHTML = courseView(s);
+    bindTheme();
+    document.getElementById('export-progress')?.addEventListener('click', () => sync(() => CS104DB.exportProgress(s)));
+    return;
+  }
   if (head === 'youtube') { app.innerHTML = youtubeView(); bindTheme(); return; }
   if (head === 'ai' && !arg) { app.innerHTML = aiView(s); bindTheme(); bindNotes(); return; }
   if (head === 'ai') {
@@ -404,7 +410,30 @@ function route() {
   app.innerHTML = notFound(); bindTheme();
 }
 
+function sync(action) {
+  return Promise.resolve().then(action).catch(() => {
+    const status = document.getElementById('sync-status');
+    if (!status) return;
+    status.hidden = false;
+    status.textContent = 'تعذّر حفظ آخر تحديث. تحقّق من الاتصال وجرّب تاني.';
+  });
+}
+
 function bindTheme() {
+  const logout = document.getElementById('logout');
+  if (logout) logout.onclick = async () => {
+    logout.disabled = true;
+    try {
+      disposePlayer?.();
+      await CS104DB.logout();
+      currentStudent = null;
+      location.hash = '#/';
+      route();
+    } catch {
+      logout.disabled = false;
+      await sync(() => { throw new Error('Logout failed'); });
+    }
+  };
   const b = document.querySelector('[data-theme-toggle]');
   if (!b) return;
   const paint = () => {
@@ -454,36 +483,53 @@ function bindLogin() {
   }
   bindTheme();
 
-  const join = document.getElementById('join-form');
-  if (join) {
-    join.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const name = String(new FormData(join).get('name') || '').trim();
-      if (name.length < 2) { document.getElementById('app').innerHTML = loginView('اكتب اسمك الأول.'); bindLogin(); return; }
-      let code = randCode();
-      while (Object.values(state.students).some((x) => x.code === code)) code = randCode();
-      state.students[code] = { name, code, progress: {}, joined: Date.now() };
-      state.current = code;
-      save(state);
-      location.hash = '#/code';
+  const status = document.getElementById('auth-status');
+  const forms = Array.from(document.querySelectorAll('.auth-body form'));
+  const buttons = forms.map(form => form.querySelector('button[type="submit"]'));
+  function submit(id, open, target) {
+    document.getElementById(id)?.addEventListener('submit', async event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      status.textContent = '';
+      buttons.forEach(button => { button.disabled = true; });
+      try {
+        currentStudent = await open(data);
+        if (location.hash === target) route();
+        else location.hash = target;
+      } catch (error) {
+        status.textContent = error instanceof TypeError ? 'تعذّر الاتصال. جرّب تاني.' : error.message;
+      } finally {
+        buttons.forEach(button => { button.disabled = false; });
+      }
     });
   }
 
-  const login = document.getElementById('login-form');
-  if (login) {
-    login.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const raw = String(new FormData(login).get('code') || '');
-      const want = normCode(raw);
-      const hit = Object.values(state.students).find((x) => normCode(x.code) === want);
-      if (!hit) { document.getElementById('app').innerHTML = loginView('الكود مش مظبوط. جرّب تاني أو ابدأ من "أول مرة".'); bindLogin(); return; }
-      state.current = hit.code;
-      save(state);
-      location.hash = '#/course';
-    });
-  }
+  submit('join-form', data => {
+    const name = String(data.get('name')).trim();
+    if (name.length < 2) throw new Error('اكتب اسمك الأول.');
+    return CS104DB.register(name);
+  }, '#/code');
+  submit('login-form', data => CS104DB.login(String(data.get('code'))), '#/course');
+  submit('import-form', async data => {
+    const file = data.get('file');
+    if (!file.size || file.size > 8192) throw new Error('اختار ملف التقدّم اللي نزّلته من النسخة القديمة.');
+    let saved;
+    try { saved = JSON.parse(await file.text()); }
+    catch { throw new Error('ملف التقدّم القديم غير صالح.'); }
+    return CS104DB.importProgress(saved);
+  }, '#/code');
 }
 
-CS104DB.recordVisit();
-window.addEventListener('hashchange', route);
-route();
+async function start() {
+  window.addEventListener('hashchange', route);
+  try { currentStudent = await CS104DB.me(); }
+  catch {
+    const app = document.getElementById('app');
+    app.innerHTML = loginView('تعذّر تحميل الحساب. حدّث الصفحة وجرّب تاني.');
+    bindLogin();
+    return;
+  }
+  route();
+  if (CS104DB.hosted) CS104DB.recordVisit().catch(() => {});
+}
+start();

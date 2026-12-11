@@ -57,7 +57,7 @@ function visitsPanel(v) {
     </div>
     <div class="visit-grid">
       <div class="visit-kpi"><b>${pct(v.total)}</b><span>مرة اتفتح فيها اللينك</span></div>
-      <div class="visit-kpi"><b>${pct((v.browsers || []).length)}</b><span>متصفح مختلف فتحه</span></div>
+      <div class="visit-kpi"><b>${pct(v.browsers)}</b><span>متصفح مختلف فتحه</span></div>
       <div class="visit-kpi"><b>${esc(v.lastAt ? fmtDay(v.lastAt) : '—')}</b><span>آخر فتح</span></div>
     </div>
     <div class="chart">
@@ -71,7 +71,7 @@ function studentsPanel(list) {
   if (!list.length) {
     return `<section class="panel-card">
       <div class="panel-head"><h2>الطلاب</h2></div>
-      <p class="empty-line">مفيش طلاب لسه على المتصفح ده. أول ما طالب يدخل من الجهاز ده هيظهر هنا.</p>
+      <p class="empty-line">مفيش طلاب مسجّلين لسه.</p>
     </section>`;
   }
   const sorted = list.slice().sort((a, b) => summary(b).percent - summary(a).percent);
@@ -80,17 +80,16 @@ function studentsPanel(list) {
     <div class="table-wrap">
       <table>
         <thead><tr>
-          <th>الطالب</th><th>الكود</th><th>سجّل يوم</th><th>آخر نشاط</th>
+          <th>الطالب</th><th>سجّل يوم</th><th>آخر نشاط</th><th>الزيارات</th>
           <th>التقدم</th><th>فيديوهات خلّصها</th><th>وقت المشاهدة</th><th>مذكرات</th>
         </tr></thead>
         <tbody>
         ${sorted.map((st) => {
           const s = summary(st);
-          return `<tr class="row" data-code="${esc(st.code)}">
-            <td>${esc(st.name)}</td>
-            <td dir="ltr">${esc(st.code)}</td>
+          return `<tr class="row" data-id="${esc(st.id)}">
+            <td><button class="btn ghost" type="button" data-student>${esc(st.name)}</button></td>
             <td>${esc(fmtDay(st.joined))}</td>
-            <td>${esc(fmtWhen(st.lastActive))}</td>
+            <td>${esc(fmtWhen(st.lastActive))}</td><td>${pct(st.visitCount)}</td>
             <td><div class="cell-prog"><div class="bar"><span style="width:${pct(s.percent)}%"></span></div><span dir="ltr">${pct(s.percent)}%</span></div></td>
             <td dir="ltr">${s.completed} / ${PARTS.length}</td>
             <td dir="ltr">${fmtDur(s.watched)}</td>
@@ -114,6 +113,8 @@ function detailPanel(st) {
     <div class="detail-meta">
       <span>سجّل: ${esc(fmtWhen(st.joined))}</span>
       <span>آخر نشاط: ${esc(fmtWhen(st.lastActive))}</span>
+      <span>الزيارات: ${pct(st.visitCount)}</span>
+      <span>آخر زيارة: ${esc(fmtWhen(st.lastVisit))}</span>
       <span>التقدم: ${pct(s.percent)}%</span>
       <span>وقت المشاهدة: ${fmtDur(s.watched)}</span>
       <span>مذكرات: ${s.notes}</span>
@@ -138,27 +139,44 @@ function detailPanel(st) {
   </section>`;
 }
 
-let current = null;
+let page = 0;
+let generation = 0;
+const app = document.getElementById('admin-app');
 
-async function render() {
-  const app = document.getElementById('admin-app');
-  const [students, visits] = await Promise.all([CS104DB.students(), CS104DB.visits()]);
-
-  if (current) {
-    const st = students.find((x) => x.code === current);
-    if (st) {
-      app.innerHTML = detailPanel(st);
-      document.getElementById('back').addEventListener('click', () => { current = null; render(); });
+async function render(id) {
+  const active = ++generation;
+  if (!CS104DB.hosted) {
+    app.innerHTML = '<a class="btn ghost" href="https://cs104-platform.medvo-4145.chatgpt.site/admin.html">افتح لوحة الأدمن على المنصة الجديدة</a>';
+    return;
+  }
+  app.innerHTML = '<p class="empty-line" role="status">بيتحمّل…</p>';
+  try {
+    if (id) {
+      const student = await CS104DB.student(id);
+      if (active !== generation) return;
+      app.innerHTML = detailPanel(student);
+      document.getElementById('back').onclick = () => render();
       return;
     }
-    current = null;
+    const { students, visits, hasNext } = await CS104DB.report(page);
+    if (active !== generation) return;
+    app.innerHTML = visitsPanel(visits) + studentsPanel(students);
+    app.querySelectorAll('[data-student]').forEach(button => {
+      button.onclick = () => render(button.closest('[data-id]').dataset.id);
+    });
+    if (page || hasNext) {
+      app.insertAdjacentHTML('beforeend', `<div class="row-btns">
+        <button type="button" id="previous-page" class="btn ghost" ${page === 0 ? 'disabled' : ''}>السابق</button>
+        <button type="button" id="next-page" class="btn ghost" ${!hasNext ? 'disabled' : ''}>التالي</button>
+      </div>`);
+      document.getElementById('previous-page').onclick = () => { page -= 1; render(); };
+      document.getElementById('next-page').onclick = () => { page += 1; render(); };
+    }
+  } catch (error) {
+    if (active !== generation) return;
+    app.textContent = error.status === 403 ? 'حسابك لا يملك صلاحية فتح لوحة المتابعة.' : 'تعذّر تحميل لوحة المتابعة. جرّب التحديث.';
   }
-
-  app.innerHTML = visitsPanel(visits) + studentsPanel(students);
-  app.querySelectorAll('tr.row').forEach((tr) => {
-    tr.addEventListener('click', () => { current = tr.getAttribute('data-code'); render(); });
-  });
 }
 
-document.getElementById('refresh').addEventListener('click', () => { current = null; render(); });
+document.getElementById('refresh').onclick = () => render();
 render();
