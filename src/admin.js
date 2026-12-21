@@ -1,0 +1,475 @@
+// CS104 — owner panel.
+const PARTS = CS104DB.PARTS;
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pct = (n) => Math.round(Number(n) || 0);
+const fmtDur = (sec) => {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+const fmtWhen = (ts) => {
+  if (!ts) return '—';
+  try { return new Date(ts).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' }); }
+  catch { return '—'; }
+};
+const fmtDay = (ts) => {
+  if (!ts) return '—';
+  try { return new Date(ts).toLocaleDateString('ar-EG', { dateStyle: 'medium', timeZone: 'Africa/Cairo' }); }
+  catch { return '—'; }
+};
+const KIND = { congrats: 'تهنئة', motivate: 'تحفيز', warn: 'إنذار' };
+
+function partStats(st, part) {
+  const pr = (st.progress || {})[part.id] || {};
+  const percent = pr.duration ? Math.min(100, (pr.position / pr.duration) * 100) : (pr.completed ? 100 : 0);
+  return { position: pr.position || 0, duration: pr.duration || 0, percent, completed: !!pr.completed, notes: pr.noteOpens || 0 };
+}
+
+function summary(st) {
+  const rows = PARTS.map((p) => partStats(st, p));
+  const completed = rows.filter((r) => r.completed).length;
+  return {
+    completed,
+    notes: rows.reduce((n, r) => n + r.notes, 0),
+    watched: rows.reduce((n, r) => n + r.position, 0),
+    percent: PARTS.length ? rows.reduce((n, r) => n + r.percent, 0) / PARTS.length : 0,
+    rows,
+  };
+}
+
+function visitsPanel(v) {
+  const days = [];
+  for (let i = 13; i >= 0; i -= 1) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    days.push({ key, n: (v.byDay || {})[key] || 0, label: String(d.getDate()) });
+  }
+  const max = Math.max(1, ...days.map((d) => d.n));
+  return `<section class="panel-card">
+    <div class="panel-head">
+      <h2>فتحات اللينك</h2>
+      <span class="hint">أرقام بس، من غير أسماء</span>
+    </div>
+    <div class="visit-grid">
+      <div class="visit-kpi"><b>${pct(v.total)}</b><span>مرة اتفتح فيها اللينك</span></div>
+      <div class="visit-kpi"><b>${pct(v.browsers)}</b><span>متصفح مختلف فتحه</span></div>
+      <div class="visit-kpi"><b>${esc(v.lastAt ? fmtDay(v.lastAt) : '—')}</b><span>آخر فتح</span></div>
+    </div>
+    <div class="chart">
+      ${days.map((d) => `<div class="col" title="${d.n} فتحة"><i style="height:${Math.round((d.n / max) * 60)}px"></i><small>${d.label}</small></div>`).join('')}
+    </div>
+    <p class="hint" style="margin:10px 0 0">آخر ١٤ يوم. أول فتح: ${esc(v.firstAt ? fmtWhen(v.firstAt) : '—')}</p>
+  </section>`;
+}
+
+function reminderHistory(rows) {
+  if (!rows || !rows.length) return 'مفيش تذكيرات';
+  return rows.map((item) => {
+    const name = item.stage === 1 ? 'الأول' : 'التاني';
+    const status = item.pressedAt ? 'ضغط الزر ' + fmtWhen(item.pressedAt) : 'اتبعت، مستني الضغط';
+    return esc(name + ' · ' + status);
+  }).join('<br>');
+}
+
+function messageFlag(list) {
+  if (!list || !list.length) return 'مفيش رسائل';
+  const unread = list.filter((m) => !m.read_at).length;
+  return `${list.length} رسالة${unread ? ` · ${unread} مش مقروءة` : ' · كلها اتقريت'}`;
+}
+
+function studentsPanel(list) {
+  if (!list.length) {
+    return `<section class="panel-card">
+      <div class="panel-head"><h2>الطلاب</h2></div>
+      <p class="empty-line">مفيش طلاب مسجّلين لسه.</p>
+    </section>`;
+  }
+  const sorted = list.slice().sort((a, b) => summary(b).percent - summary(a).percent);
+  return `<section class="panel-card">
+    <div class="panel-head"><h2>الطلاب (${list.length})</h2><span class="hint">اضغط على اسم الطالب تشوف تفاصيله</span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>اسم الطالب</th><th>كود الدخول</th><th>سجّل يوم</th><th>آخر نشاط</th><th>الزيارات</th>
+          <th>التقدم</th><th>فيديوهات خلّصها</th><th>وقت المشاهدة</th><th>مذكرات</th><th>الرسائل</th><th>حذف</th>
+        </tr></thead>
+        <tbody>
+        ${sorted.map((st) => {
+          const s = summary(st);
+          return `<tr class="row" data-id="${esc(st.id)}">
+            <td><button class="btn ghost" type="button" data-student>${esc(st.name)}</button></td>
+            <td><code dir="ltr">${esc(st.code)}</code></td>
+            <td>${esc(fmtDay(st.joined))}</td>
+            <td>${esc(fmtWhen(st.lastActive))}</td><td>${pct(st.visitCount)}</td>
+            <td><div class="cell-prog"><div class="bar"><span style="width:${pct(s.percent)}%"></span></div><span dir="ltr">${pct(s.percent)}%</span></div></td>
+            <td dir="ltr">${s.completed} / ${PARTS.length}</td>
+            <td dir="ltr">${fmtDur(s.watched)}</td>
+            <td>${s.notes}</td>
+            <td>${esc(messageFlag(st.messages))}</td>
+            <td><button class="mini-btn danger" type="button" data-delete="${esc(st.id)}" data-name="${esc(st.name)}">حذف</button></td>
+          </tr>`;
+        }).join('')}
+        </tbody>
+      </table>
+    </div>
+  </section>`;
+}
+
+function suggestionsPanel(list) {
+  return `<section class="panel-card">
+    <div class="panel-head"><h2>الاقتراحات (${list.length})</h2><span class="hint">اللي الطلبة بيقترحوه</span></div>
+    ${list.length ? list.map((item) => `<div class="sugg-card" data-sugg="${esc(item.id)}">
+      <h3>${esc(item.name || 'طالب')}</h3>
+      <p><b>إضافات:</b> ${esc(item.additions)}</p>
+      <p><b>مادة نفسها منصة زيها:</b> ${esc(item.subject)}</p>
+      <div class="sugg-meta">
+        <span>${esc(fmtWhen(item.created_at))}</span>
+        <span class="read-flag ${item.read_at ? 'on' : ''}">${item.read_at ? 'اتقرأ ' + esc(fmtWhen(item.read_at)) : 'جديد'}</span>
+        ${item.read_at ? '' : `<button class="mini-btn" type="button" data-read-sugg="${esc(item.id)}">علّمه مقروء</button>`}
+      </div>
+    </div>`).join('') : '<p class="empty-line">مفيش اقتراحات لسه.</p>'}
+  </section>`;
+}
+
+function recoveriesPanel(list) {
+  const pending = list.filter((r) => r.status === 'pending');
+  const others = list.filter((r) => r.status !== 'pending').slice(0, 12);
+  const card = (item) => `<div class="rec-req">
+    <h3>${esc(item.name)}</h3>
+    <p>الكود: <code dir="ltr">${esc(item.code)}</code></p>
+    ${item.note ? `<p><b>رسالة الطالب:</b> ${esc(item.note)}</p>` : ''}
+    <div class="sugg-meta">
+      <span>${esc(fmtWhen(item.createdAt))}</span>
+      <span class="read-flag ${item.status === 'approved' ? 'on' : ''}">${item.status === 'pending' ? 'مستني قرارك' : item.status === 'approved' ? 'اتوافق عليه' : 'اترفض'}</span>
+      ${item.status === 'pending' ? `<button class="mini-btn" type="button" data-recovery="${esc(item.id)}" data-action="approve">وافق ووريه الكود</button>
+      <button class="mini-btn danger" type="button" data-recovery="${esc(item.id)}" data-action="reject">ارفض</button>` : ''}
+    </div>
+  </div>`;
+  return `<section class="panel-card">
+    <div class="panel-head"><h2>طلبات استعادة الحساب (${pending.length})</h2><span class="hint">الطالب بياخد الكود بعد موافقتك</span></div>
+    ${pending.length ? pending.map(card).join('') : '<p class="empty-line">مفيش طلبات مستنية.</p>'}
+    ${others.length ? `<details><summary class="hint">طلبات قديمة</summary>${others.map(card).join('')}</details>` : ''}
+  </section>`;
+}
+
+function detailPanel(st) {
+  const s = summary(st);
+  const messages = (st.messages || []).slice().sort((a, b) => b.created_at - a.created_at);
+  return `<section class="panel-card">
+    <button class="btn ghost" type="button" id="back">→ كل الطلاب</button>
+    <div class="detail-top" style="margin-top:12px">
+      <h2>${esc(st.name)}</h2>
+      <span class="pill" dir="ltr">${esc(st.code)}</span>
+      <button class="mini-btn danger" type="button" id="delete-student" data-id="${esc(st.id)}" data-name="${esc(st.name)}">حذف الحساب</button>
+    </div>
+    <div class="detail-meta">
+      <span>سجّل: ${esc(fmtWhen(st.joined))}</span>
+      <span>آخر نشاط: ${esc(fmtWhen(st.lastActive))}</span>
+      <span>الزيارات: ${pct(st.visitCount)}</span>
+      <span>آخر زيارة: ${esc(fmtWhen(st.lastVisit))}</span>
+      <span>التقدم: ${pct(s.percent)}%</span>
+      <span>وقت المشاهدة: ${fmtDur(s.watched)}</span>
+      <span>مذكرات: ${s.notes}</span>
+    </div>
+    <section class="dpart"><h3>تذكيرات بدء المذاكرة</h3><p>${reminderHistory(st.reminders || [])}</p></section>
+    <div class="dpart-list">
+      ${PARTS.map((p) => {
+        const r = partStats(st, p);
+        return `<div class="dpart">
+          <div class="dpart-head"><span>${p.number}. ${esc(p.title)}</span><span dir="ltr">${pct(r.percent)}%</span></div>
+          <div class="bar"><span style="width:${pct(r.percent)}%"></span></div>
+          <div class="dpart-meta">
+            <span>وقف عند ${r.position ? fmtDur(r.position) : '—'}${r.duration ? ` من ${fmtDur(r.duration)}` : ''}</span>
+            <span>${r.completed ? 'خلص الفيديو ✓' : 'لسه مخلصوش'}</span>
+            <span>المذكرة: ${r.notes ? `فتحها ${r.notes} مرة` : 'ما فتحهاش'}</span>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+    <section class="dpart">
+      <h3>رسالة للطالب</h3>
+      <p class="hint">رسالة بتظهر للطالب جوه المنصة، وتقدر تشوف هو قراها ولا لأ.</p>
+      <form class="msg-form" id="message-form" data-student="${esc(st.id)}">
+        <div class="row2">
+          <select name="kind">
+            <option value="congrats">تهنئة 🎉</option>
+            <option value="motivate">تحفيز 💪</option>
+            <option value="warn">إنذار ⚠️</option>
+          </select>
+          <input name="title" maxlength="120" required placeholder="عنوان الرسالة">
+        </div>
+        <textarea name="body" rows="3" maxlength="1200" required placeholder="نص الرسالة…"></textarea>
+        <div class="row-btns"><button class="btn primary" type="submit">ابعت الرسالة</button><span class="hint" id="message-status" role="status"></span></div>
+      </form>
+      <div class="msg-sent">
+        ${messages.length ? messages.map((m) => `<div class="item" data-msg="${esc(m.id)}">
+          <b>${KIND[m.kind] || 'رسالة'} · ${esc(m.title)} <span class="read-flag ${m.read_at ? 'on' : ''}">${m.read_at ? 'اتقرأت ' + esc(fmtWhen(m.read_at)) : 'لسه ما اتقريتش'}</span></b>
+          <div>${esc(m.body).replace(/\n/g, '<br>')}</div>
+          <div class="sugg-meta"><span>${esc(fmtWhen(m.created_at))}</span><button class="mini-btn danger" type="button" data-delete-msg="${esc(m.id)}">امسح</button></div>
+        </div>`).join('') : '<p class="empty-line">مفيش رسائل اتبعتت للطالب ده.</p>'}
+      </div>
+    </section>
+  </section>`;
+}
+
+// ---------- state ----------
+let page = 0;
+let generation = 0;
+let tab = 'students';
+const app = document.getElementById('admin-app');
+
+function authScreen(mode, error = '') {
+  const isSetup = mode === 'setup';
+  return `<section class="panel-card admin-login">
+    <div class="panel-head"><h2>${isSetup ? 'حدّد كود دخول لوحة المتابعة' : 'دخول لوحة المتابعة'}</h2></div>
+    <p class="hint">${isSetup ? 'الكود ده ليك لوحدك، من ٦ أرقام على الأقل، وهو اللي هتفتح بيه اللوحة بعد كده.' : 'اكتب كود لوحة المتابعة.'}</p>
+    <form id="admin-auth" class="stack" style="margin-top:10px">
+      <label class="field"><span>${isSetup ? 'كود جديد' : 'الكود'}</span>
+        <input name="passcode" type="password" inputmode="numeric" autocomplete="${isSetup ? 'new-password' : 'current-password'}" required minlength="6"></label>
+      ${isSetup ? '<label class="field"><span>تأكيد الكود</span><input name="confirm" type="password" inputmode="numeric" autocomplete="new-password" required minlength="6"></label>' : ''}
+      ${error ? `<div class="alert">${esc(error)}</div>` : ''}
+      <button class="btn primary wide" type="submit">${isSetup ? 'احفظ الكود وادخل' : 'دخول'}</button>
+    </form>
+  </section>`;
+}
+
+function lockedScreen() {
+  return `<section class="panel-card admin-login">
+    <div class="panel-head"><h2>لوحة المتابعة متظبطة خلاص</h2></div>
+    <p class="hint">كود الدخول بيتحدد مرة واحدة من صاحب المنصة. لو إنت صاحبها، ادخل بالكود اللي ظبطته.</p>
+    <div class="row-btns"><button class="btn ghost" type="button" id="to-login">عندي كود — دخول</button></div>
+  </section>`;
+}
+
+function bindAuth(mode) {
+  const form = document.getElementById('admin-auth');
+  if (!form) return;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const passcode = String(data.get('passcode') || '');
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      if (mode === 'setup') {
+        if (passcode !== String(data.get('confirm') || '')) throw new Error('الكودين مش زي بعض.');
+        await CS104DB.adminSetup(passcode, new URLSearchParams(location.search).get('key') || '');
+      } else {
+        await CS104DB.adminLogin(passcode);
+      }
+      render();
+    } catch (error) {
+      app.innerHTML = authScreen(mode, error.message);
+      bindAuth(mode);
+    }
+  });
+}
+
+async function render(id) {
+  const active = ++generation;
+  try {
+    const state = await CS104DB.adminState();
+    if (active !== generation) return;
+    if (!state.configured) {
+      if (!state.setupAllowed) {
+        app.innerHTML = lockedScreen();
+        const toLogin = document.getElementById('to-login');
+        if (toLogin) toLogin.onclick = () => { app.innerHTML = authScreen('login'); bindAuth('login'); };
+        return;
+      }
+      app.innerHTML = authScreen('setup');
+      bindAuth('setup');
+      return;
+    }
+    if (!state.signedIn) { app.innerHTML = authScreen('login'); bindAuth('login'); return; }
+  } catch {
+    app.innerHTML = '<p class="empty-line">تعذّر الوصول للسيرفر. حدّث الصفحة.</p>';
+    return;
+  }
+
+  if (id) {
+    app.innerHTML = '<p class="empty-line" role="status">بيتحمّل…</p>';
+    try {
+      const student = await CS104DB.student(id);
+      if (active !== generation) return;
+      app.innerHTML = detailPanel(student);
+      bindDetail(student);
+      return;
+    } catch {
+      app.innerHTML = '<p class="empty-line">تعذّر تحميل بيانات الطالب.</p>';
+      return;
+    }
+  }
+
+  app.innerHTML = '<p class="empty-line" role="status">بيتحمّل…</p>';
+  try {
+    const [{ students, visits, hasNext, suggestions }, { recoveries }] = await Promise.all([
+      CS104DB.report(page), CS104DB.recoveries(),
+    ]);
+    if (active !== generation) return;
+    const pendingRecoveries = recoveries.filter((r) => r.status === 'pending').length;
+    app.innerHTML = `
+      <div class="admin-tabs">
+        <button class="admin-tab ${tab === 'students' ? 'on' : ''}" type="button" data-tab="students">الطلاب</button>
+        <button class="admin-tab ${tab === 'suggestions' ? 'on' : ''}" type="button" data-tab="suggestions">الاقتراحات (${suggestions.length})</button>
+        <button class="admin-tab ${tab === 'recoveries' ? 'on' : ''}" type="button" data-tab="recoveries">استعادة الحساب${pendingRecoveries ? ` (${pendingRecoveries})` : ''}</button>
+      </div>
+      <section class="panel-card"><div class="panel-head"><h2>تذكير البدء</h2></div>
+        <p class="hint">تذكير بعد ٤٨ ساعة من التسجيل، ومتابعة بعد ٤٨ ساعة من أول تذكير لو الطالب لسه ما بدأش.</p>
+        <button class="btn primary" type="button" id="send-start-reminders">ابعث تذكير للحسابات المستحقة</button>
+        <p id="reminder-result" role="status"></p></section>
+      ${tab === 'students' ? visitsPanel(visits) + studentsPanel(students) + passcodePanel() : ''}
+      ${tab === 'suggestions' ? suggestionsPanel(suggestions) : ''}
+      ${tab === 'recoveries' ? recoveriesPanel(recoveries) : ''}
+    `;
+    bindList(active, students, hasNext);
+  } catch {
+    if (active !== generation) return;
+    app.textContent = 'تعذّر تحميل لوحة المتابعة. جرّب التحديث.';
+  }
+}
+
+function passcodePanel() {
+  return `<section class="panel-card">
+    <div class="panel-head"><h2>غيّر كود اللوحة</h2><span class="hint">الكود اللي بتدخل بيه لوحة المتابعة</span></div>
+    <form class="msg-form" id="passcode-form">
+      <div class="row2">
+        <input name="current" type="password" inputmode="numeric" autocomplete="current-password" placeholder="الكود الحالي" required>
+        <input name="next" type="password" inputmode="numeric" autocomplete="new-password" placeholder="الكود الجديد (٦ أرقام على الأقل)" required minlength="6">
+      </div>
+      <div class="row-btns"><button class="btn primary" type="submit">احفظ الكود الجديد</button><span class="hint" id="passcode-status" role="status"></span></div>
+    </form>
+  </section>`;
+}
+
+function bindPasscode() {
+  const form = document.getElementById('passcode-form');
+  if (!form) return;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const button = form.querySelector('button[type="submit"]');
+    const status = document.getElementById('passcode-status');
+    button.disabled = true;
+    try {
+      await CS104DB.adminPasscode(String(data.get('current')), String(data.get('next')));
+      status.textContent = 'اتغيّر ✓';
+      form.reset();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally { button.disabled = false; }
+  });
+}
+
+function bindList(active, students, hasNext) {
+  bindPasscode();
+  app.querySelectorAll('[data-tab]').forEach((button) => {
+    button.onclick = () => { tab = button.dataset.tab; render(); };
+  });
+
+  const send = document.getElementById('send-start-reminders');
+  if (send) send.onclick = async () => {
+    send.disabled = true;
+    if (!confirm('إرسال رسالة بدء للحسابات المستحقة على CS104؟')) { send.disabled = false; return; }
+    const result = document.getElementById('reminder-result');
+    try {
+      const { sent } = await CS104DB.sendStartReminders();
+      result.textContent = sent ? 'اتبعت ' + sent + ' رسالة.' : 'مفيش تذكير مستحق دلوقتي.';
+      if (sent) render();
+    } catch (error) { result.textContent = error.message; }
+    finally { send.disabled = false; }
+  };
+
+  app.querySelectorAll('[data-student]').forEach((button) => {
+    button.onclick = () => render(button.closest('[data-id]').dataset.id);
+  });
+
+  app.querySelectorAll('[data-delete]').forEach((button) => {
+    button.onclick = async (event) => {
+      event.stopPropagation();
+      const id = button.dataset.delete;
+      const name = button.dataset.name;
+      if (!confirm(`حذف حساب «${name}» نهائيًا؟ هيتحذف تقدّمه ورسائله واقتراحاته.`)) return;
+      button.disabled = true;
+      try {
+        await CS104DB.deleteStudent(id);
+        render();
+      } catch (error) {
+        alert(error.message);
+        button.disabled = false;
+      }
+    };
+  });
+
+  app.querySelectorAll('[data-read-sugg]').forEach((button) => {
+    button.onclick = async () => {
+      button.disabled = true;
+      try { await CS104DB.readSuggestion(button.dataset.readSugg); render(); }
+      catch (error) { alert(error.message); button.disabled = false; }
+    };
+  });
+
+  app.querySelectorAll('[data-recovery]').forEach((button) => {
+    button.onclick = async () => {
+      const action = button.dataset.action;
+      if (action === 'approve' && !confirm('موافقة على استعادة الحساب؟ الكود هيظهر للطالب في المتصفح اللي طلب منه.')) return;
+      button.disabled = true;
+      try { await CS104DB.decideRecovery(button.dataset.recovery, action); render(); }
+      catch (error) { alert(error.message); button.disabled = false; }
+    };
+  });
+
+  if (page || hasNext) {
+    app.insertAdjacentHTML('beforeend', `<div class="row-btns">
+      <button type="button" id="previous-page" class="btn ghost" ${page === 0 ? 'disabled' : ''}>السابق</button>
+      <button type="button" id="next-page" class="btn ghost" ${!hasNext ? 'disabled' : ''}>التالي</button>
+    </div>`);
+    document.getElementById('previous-page').onclick = () => { page -= 1; render(); };
+    document.getElementById('next-page').onclick = () => { page += 1; render(); };
+  }
+}
+
+function bindDetail(student) {
+  document.getElementById('back').onclick = () => render();
+
+  const del = document.getElementById('delete-student');
+  if (del) del.onclick = async () => {
+    if (!confirm(`حذف حساب «${student.name}» نهائيًا؟ هيتحذف تقدّمه ورسائله واقتراحاته.`)) return;
+    del.disabled = true;
+    try { await CS104DB.deleteStudent(student.id); render(); }
+    catch (error) { alert(error.message); del.disabled = false; }
+  };
+
+  const form = document.getElementById('message-form');
+  if (form) form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const button = form.querySelector('button[type="submit"]');
+    const status = document.getElementById('message-status');
+    button.disabled = true;
+    try {
+      await CS104DB.sendMessage(student.id, String(data.get('kind')), String(data.get('title')), String(data.get('body')));
+      status.textContent = 'اتبعتت ✓';
+      render(student.id);
+    } catch (error) {
+      status.textContent = error.message;
+      button.disabled = false;
+    }
+  });
+
+  app.querySelectorAll('[data-delete-msg]').forEach((button) => {
+    button.onclick = async () => {
+      if (!confirm('مسح الرسالة دي؟')) return;
+      button.disabled = true;
+      try { await CS104DB.deleteMessage(button.dataset.deleteMsg); render(student.id); }
+      catch (error) { alert(error.message); button.disabled = false; }
+    };
+  });
+}
+
+document.getElementById('refresh').onclick = () => render();
+document.getElementById('admin-logout').onclick = async () => {
+  try { await CS104DB.adminLogout(); } catch {}
+  render();
+};
+render();

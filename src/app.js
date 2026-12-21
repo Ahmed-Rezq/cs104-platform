@@ -1,516 +1,918 @@
-// Portable core: one request handler, no runtime-specific APIs.
-// Runs today under node:http (server.js) and can be mounted on Cloudflare Workers + D1 later.
+const PARTS = CS104DB.PARTS;
 
-const crypto = require('node:crypto');
-const v = require('./views');
-const { DDL, SEED_PARTS } = require('./schema');
+// YouTube versions of each part: one Arabic, one English, with channel and length.
+const YT = [
+  { id: 1, ar: { vid: 'isTd4R-GToc', ch: 'قهوة المبرمجين', dur: '١٦ د' }, en: { vid: 'KUxq0QhzisA', ch: 'Student Notes', dur: '٩ د' } },
+  { id: 2, ar: { vid: '0EHtsatTpUI', ch: 'Teeriak', dur: '٦ د' }, en: { vid: 'LdWU8JEfPhg', ch: 'WhiteboardDoodles', dur: '١٣ د' } },
+  { id: 3, ar: { vid: 'iziZ1dwyNLU', ch: 'إجرائي ضد كائني', dur: '٧ د' }, en: { vid: '3TdIITPYWt4', ch: 'StudyBeLike', dur: '١٣ د' } },
+  { id: 4, ar: { vid: '2iQ5snTVbyQ', ch: 'عبدالرحمن جمال', dur: '٣ د' }, en: { vid: 'pTB0EiLXUC8', ch: 'Programming with Mosh', dur: '٧ د' } },
+  { id: 5, ar: { vid: '9GU_CihruBk', ch: 'Teeriak', dur: '٧ د' }, en: { vid: 'usjemTADl_Q', ch: 'Mr Moore', dur: '٤ د' } },
+];
 
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const SESSION_DAYS = 365;
+const THEME_KEY = 'cs104-theme';
+let currentStudent = null;
+let accountDeleted = false;
+let disposePlayer = null;
 
-function randCode() {
-  const pick = (n) =>
-    Array.from({ length: n }, () => CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)]).join('');
-  return `CS104-${pick(4)}-${pick(4)}`;
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pct = (n) => Math.round(Number(n) || 0);
+const fmtDur = (sec) => {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+const fmtLong = (sec) => {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  const h = Math.floor(s / 3600); const m = Math.round((s % 3600) / 60);
+  return h ? `${h} س ${m} د` : `${m} د`;
+};
+const char = (name, cls = '') => `<img class="char ${cls}" src="./assets/characters/${name}.png" alt="" loading="lazy">`;
+const bar = (value, cls = '') => {
+  const v = Math.max(0, Math.min(100, pct(value)));
+  return `<div class="bar ${cls}"><span style="width:${v}%"></span></div>`;
+};
+
+function student() { return currentStudent; }
+function progressOf(s, partId) { return (s && s.progress && s.progress[partId]) || { position: 0, duration: 0, played: 0, completed: false }; }
+function partPercent(s, p) {
+  const pr = progressOf(s, p.id);
+  if (pr.duration) return Math.min(100, (pr.position / pr.duration) * 100);
+  return pr.completed ? 100 : 0;
+}
+function overallOf(s) {
+  const done = PARTS.filter((p) => progressOf(s, p.id).completed).length;
+  return { done, total: PARTS.length, percent: PARTS.length ? (done / PARTS.length) * 100 : 0 };
 }
 
-const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
-const normCode = (s) => String(s || '')
-  .replace(/[٠-٩]/g, (d) => String(AR_DIGITS.indexOf(d)))
-  .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-  .toUpperCase()
-  .replace(/[^A-Z0-9]/g, '');
-
-function iso(d = new Date()) { return d.toISOString(); }
-
-function hashPin(pin, salt) {
-  return crypto.scryptSync(String(pin), salt, 32).toString('hex');
+// ---------- shell ----------
+function topbar(active) {
+  const item = (href, label, key) => `<a class="nav-a ${active === key ? 'on' : ''}" href="${href}">${label}</a>`;
+  const unread = Number(student()?.unreadMessages || 0);
+  return `<header class="topbar">
+  <div class="topbar-in">
+    <a class="brand" href="#/course"><img class="platform-logo" src="./assets/logo/cs104-brand.png?v=2" alt=""><span class="brand-txt">CS104</span></a>
+    <nav class="nav">${item('#/course', 'الكورس', 'course')}${item('#/stats', 'إحصائياتي', 'stats')}${item('#/messages', `رسايلي${unread ? ` (${unread})` : ''}`, 'messages')}</nav>
+    <div class="top-actions">
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="تغيير الوضع">☾</button>
+      <button class="icon-btn" id="logout" type="button">خروج</button>
+    </div>
+  </div>
+</header>`;
 }
 
-function safeEq(a, b) {
-  const A = Buffer.from(String(a)); const B = Buffer.from(String(b));
-  if (A.length !== B.length) return false;
-  return crypto.timingSafeEqual(A, B);
+function page(html, { nav = true, active = '' } = {}) {
+  return `${nav ? topbar(active) : ''}
+<main class="wrap">${html}</main>
+<p id="sync-status" class="wrap hint" role="status" hidden></p>
+<footer class="foot">CS104 · منصة الكورس</footer>`;
 }
 
-async function createApp({ db, storage, now = iso }) {
-  await db.exec(DDL);
+function authShell(inner) {
+  return `<div class="auth">
+  <div class="auth-inner">
+    <div class="auth-hero"><img src="./assets/logo/cs104-brand.png?v=2" alt=""></div>
+    <div class="auth-brand">
+      <div><b>CS104</b><span class="sub">كورس لغات البرمجة</span></div>
+    </div>
+    ${inner}
+  </div>
+</div>`;
+}
 
-  // --- bootstrap -----------------------------------------------------------
-  let secret = (await db.get(`SELECT value FROM settings WHERE key='secret'`))?.value;
-  if (!secret) {
-    secret = crypto.randomBytes(32).toString('hex');
-    await db.run(`INSERT INTO settings (key,value) VALUES ('secret',?)`, [secret]);
-  }
-  const parts0 = await db.get(`SELECT COUNT(*) AS n FROM parts`);
-  if (!parts0.n) {
-    const t = now();
-    for (const p of SEED_PARTS) {
-      await db.run(
-        `INSERT INTO parts (number,title,subtitle,published,created_at) VALUES (?,?,?,1,?)`,
-        [p.number, p.title, p.subtitle, t],
-      );
+// ---------- auth views ----------
+function authHomeView(error) {
+  const notice = accountDeleted ? '<p class="hint" role="status">حسابك اتحذف بنجاح.</p>' : '';
+  accountDeleted = false;
+  return authShell(`<section class="auth-card auth-card-wide">
+    <div class="auth-head">
+      <h1>أهلاً بيك 👋</h1>
+      <p>خمس فيديوهات ومذكرات معاهم، وتقدّمك محفوظ في حسابك من أي جهاز.</p>
+    </div>
+    ${error ? `<div class="alert">${esc(error)}</div>` : ''}
+    <div class="auth-squares">
+      <a class="big-square tone-sky" href="#/login">
+        <span class="bs-art">${char('login', 'char-sq')}</span>
+        <span class="bs-title">تسجيل الدخول</span>
+        <span class="bs-sub">معاك كود حسابك؟ ادخل بيه وكمّل من حيث ما وقفت.</span>
+      </a>
+      <a class="big-square tone-lav" href="#/join">
+        <span class="bs-art">${char('register', 'char-sq')}</span>
+        <span class="bs-title">إنشاء حساب جديد</span>
+        <span class="bs-sub">أول مرة هنا؟ اكتب اسمك والمنصة هتديك كود تحتفظ بيه.</span>
+      </a>
+    </div>
+    <p class="auth-help">نسيت الكود؟ <a href="#/recover">استعيد حسابك بالاسم</a>${notice}</p>
+  </section>`);
+}
+
+function joinView(error) {
+  return authShell(`<section class="auth-card">
+    <a class="back" href="#/">→ رجوع</a>
+    <div class="auth-head">
+      <h1>حساب جديد</h1>
+      <p>اكتب اسمك زي ما بتحب يظهر، والمنصة هتطلعلك كود تدخل بيه بعد كده.</p>
+    </div>
+    <div class="auth-body">
+      ${error ? `<div class="alert">${esc(error)}</div>` : ''}
+      <form id="join-form" class="stack">
+        <label class="field"><span>اسمك</span><input name="name" required maxlength="60" autocomplete="name" placeholder="اكتب اسمك"></label>
+        <p class="hint">المنصة هتديك كود تحتفظ بيه وتدخل بيه من أي جهاز.</p>
+        <button class="btn primary wide" type="submit">اعمل حسابي واستلم الكود</button>
+      </form>
+      <p class="hint" id="auth-status" role="status"></p>
+    </div>
+  </section>`);
+}
+
+function loginView(error) {
+  return authShell(`<section class="auth-card">
+    <a class="back" href="#/">→ رجوع</a>
+    <div class="auth-head">
+      <h1>تسجيل الدخول</h1>
+      <p>اكتب كود حسابك اللي بدأ بـ CS104.</p>
+    </div>
+    <div class="auth-body">
+      ${error ? `<div class="alert">${esc(error)}</div>` : ''}
+      <form id="login-form" class="stack">
+        <label class="field"><span>الكود</span><input name="code" required maxlength="40" placeholder="CS104-…" dir="ltr" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
+        <p class="hint">الكود بيبدأ بـ CS104، احتفظ بيه في مكان آمن.</p>
+        <button class="btn primary wide" type="submit">دخول</button>
+      </form>
+      <p class="hint"><a href="#/recover">نسيت الكود؟ استعيده بالاسم</a></p>
+      <p class="hint" id="auth-status" role="status"></p>
+    </div>
+  </section>`);
+}
+
+function recoverView(state = {}) {
+  const results = state.matches ? `<div class="rec-results">
+    <h3>الحسابات اللي اسمها فيه «${esc(state.query)}»</h3>
+    ${state.matches.length ? state.matches.map((m) => `<div class="rec-row">
+      <div class="rec-info">
+        <b>${esc(m.name)}</b>
+        <span class="rec-meta">${esc(m.maskedCode)} · سجّل ${new Date(m.joined).toLocaleDateString('ar-EG', { dateStyle: 'medium', timeZone: 'Africa/Cairo' })} · تقدّمه ${pct(m.percent)}%</span>
+      </div>
+      <button class="btn ghost" type="button" data-recover="${esc(m.id)}" ${m.sameBrowser ? 'data-instant="1"' : ''}>
+        ${m.sameBrowser ? 'ده حسابي — وريني الكود' : 'ده حسابي — اطلب الكود'}
+      </button>
+    </div>`).join('') : '<p class="hint">مفيش حساب بالاسم ده. جرّب كتابة الاسم بشكل تاني أو اعمل حساب جديد.</p>'}
+  </div>` : '';
+  const pending = state.pending ? `<div class="rec-pending">
+    ${char('student-code', 'char-sm')}
+    <div>
+      <h3>الطلب اتبعت</h3>
+      <p class="muted small">طلب استعادة حساب «${esc(state.pendingName || '')}» وصل لصاحب المنصة. أول ما يوافق، الكود هيظهر هنا في الصفحة دي لوحدها — سيبها مفتوحة.</p>
+      <p id="rec-status" class="hint" role="status">مستنيين الموافقة…</p>
+    </div>
+  </div>` : '';
+  const revealed = state.code ? `<div class="code-card">
+    ${char('student-code', 'char-md')}
+    <h2>الكود بتاعك</h2>
+    <div class="code-box" dir="ltr">${esc(state.code)}</div>
+    <div class="row-btns">
+      <a class="btn primary" href="#/login">دخول بالكود</a>
+      <button class="btn ghost" type="button" id="copy-code">انسخ الكود</button>
+    </div>
+    <p class="copy-note" id="copy-note" role="status"></p>
+  </div>` : '';
+  return authShell(`<section class="auth-card">
+    <a class="back" href="#/">→ رجوع</a>
+    <div class="auth-head">
+      <h1>استعادة الحساب</h1>
+      <p>اكتب اسمك، وهنطلعلك الحسابات اللي بالاسم ده. لو الاسم متكرر اختار حسابك من التاريخ أو التقدّم.</p>
+    </div>
+    <div class="auth-body">
+      ${state.error ? `<div class="alert">${esc(state.error)}</div>` : ''}
+      ${revealed || pending || `<form id="recover-form" class="stack">
+        <label class="field"><span>اسمك</span><input name="name" required maxlength="60" autocomplete="name" placeholder="اكتب اسمك زي ما سجلت بيه"></label>
+        <button class="btn primary wide" type="submit">دوّر على حسابي</button>
+      </form>`}
+      ${pending ? '' : results}
+      <p class="hint">الحسابات محمية: الكود مش بيظهر غير على المتصفح اللي عمل بيه الحساب، أو بعد موافقة صاحب المنصة.</p>
+      <p class="hint" id="auth-status" role="status"></p>
+    </div>
+  </section>`);
+}
+
+function codeView(s) {
+  return page(`<section class="code-card">
+  ${char('student-code', 'char-md')}
+  <h2>أهلاً ${esc(s.name)}</h2>
+  <p class="muted">ده كودك. احفظه كويس، هو اللي هتدخل بيه بعد كده.</p>
+  <div class="code-box" dir="ltr">${esc(s.code)}</div>
+  <div class="row-btns">
+    <a class="btn primary" href="#/suggest">يلا نبدأ</a>
+    <button class="btn ghost" type="button" id="copy-code">انسخ الكود</button>
+  </div>
+  <p class="copy-note" id="copy-note" role="status"></p>
+</section>`, { nav: false });
+}
+
+function suggestView(s, error) {
+  return page(`<section class="suggest-card">
+  <div class="suggest-head">
+    ${char('quiz', 'char-md')}
+    <div>
+      <h2>قبل ما تبدأ، رأيك يهمنا</h2>
+      <p class="muted">سؤالين سريعين وبعدها تدخل الكورس على طول. اقتراحك هو اللي هيبني الحاجات الجاية.</p>
+    </div>
+  </div>
+  ${error ? `<div class="alert">${esc(error)}</div>` : ''}
+  <form id="suggest-form" class="stack">
+    <label class="field"><span>إيه الإضافات اللي نفسك تكون في المنصة؟</span>
+      <textarea name="additions" rows="3" required maxlength="800" placeholder="مثال: تمارين بعد كل جزء، شهادة إتمام، أسئلة سريعة…"></textarea></label>
+    <label class="field"><span>أي مادة نفسك يكون عندك فيها منصة زي دي؟</span>
+      <textarea name="subject" rows="2" required maxlength="200" placeholder="مثال: الفيزياء، الإنجليزي، الرياضيات…"></textarea></label>
+    <button class="btn primary wide" type="submit">ابعت الاقتراح وادخل الكورس</button>
+  </form>
+  <p class="hint">الاقتراحات بتوصل لصاحب المنصة ومحدش من الطلبة بيشوفها.</p>
+</section>`, { active: '' });
+}
+
+function thanksView(s) {
+  return page(`<section class="thanks-card">
+  <div class="thanks-art">${char('course-complete', 'char-lg')}</div>
+  <h2>شكرًا يا ${esc(s.name)} 🌟</h2>
+  <p>اقتراحك وصل. إنت كده ساعدتنا نخلي المنصة أحسن ليك ولأصحابك.</p>
+  <div class="thanks-hearts" aria-hidden="true"><span>💙</span><span>✨</span><span>💜</span></div>
+  <a class="btn primary" href="#/course">ادخل الكورس</a>
+</section>`, { nav: false });
+}
+
+// Compact Bokasha lockup for the signed-in home screen.
+function brandBanner() {
+  return `<section class="brand-banner">
+    <img class="bb-art" src="./assets/logo/cs104-brand.png?v=2" alt="">
+    <div class="bb-txt"><b>CS104</b><span>كورس لغات البرمجة</span></div>
+  </section>`;
+}
+function studentBox(s) {
+  const { done, total, percent } = overallOf(s);
+  return `<section class="student-box">
+    ${char('welcome', 'char-xs')}
+    <div class="sb-main">
+      <span class="sb-label">بيانات الطالب</span>
+      <h2>${esc(s.name)}</h2>
+      <div class="sb-code" dir="ltr">${esc(s.code)}</div>
+    </div>
+    <div class="sb-side">
+      <span class="sb-pct">${pct(percent)}%</span>
+      <span class="sb-sub">خلصت ${done} من ${total}</span>
+      ${bar(percent)}
+      <a class="sb-link" href="#/stats">إحصائياتي ←</a>
+    </div>
+  </section>`;
+}
+
+function unreadBanner(s) {
+  const n = Number(s.unreadMessages || 0);
+  if (!n) return '';
+  return `<a class="msg-banner" href="#/messages">${char('lesson-complete', 'char-xs')}
+    <span>عندك ${n === 1 ? 'رسالة جديدة' : n + ' رسائل جديدة'} من صاحب المنصة</span><b>افتحها ←</b></a>`;
+}
+
+function reminderView(s) {
+  return `<main class="reminder-screen" aria-labelledby="reminder-title"><section class="reminder-card">
+    <p class="reminder-course">CS104</p><h1 id="reminder-title" tabindex="-1">تقدّمك صفر</h1>
+    <p>لازم تبدأ دراسة.</p>${s.startReminder.stage === 2 ? '<p class="reminder-followup">ده التذكير التاني ببدء المذاكرة.</p>' : ''}
+    <button type="button" class="btn primary" id="acknowledge-start">ابدأ مذاكرة</button>
+    <p id="sync-status" role="status" hidden></p>
+  </section></main>`;
+}
+
+function courseView(s) {
+  const { percent } = overallOf(s);
+  return page(`${brandBanner()}${studentBox(s)}${unreadBanner(s)}
+<div class="cards home-grid">
+  <a class="sq-card tone-sky" href="#/youtube">
+    <span class="badge">قسم ١</span>
+    <div class="sq-art">${char('welcome', 'char-sq')}</div>
+    <div class="sq-txt"><h3>فيديوهات اليوتيوب</h3><p>فيديوهات الكورس على يوتيوب</p></div>
+  </a>
+  <a class="sq-card tone-lav" href="#/ai">
+    <span class="badge">قسم ٢</span>
+    <div class="sq-art">${char('lesson', 'char-sq')}</div>
+    <div class="sq-txt"><h3>فيديوهات الـ AI</h3><p>٥ فيديوهات ومعاهم المذكرات</p></div>
+    <span class="sq-ring">${pct(percent)}%</span>
+  </a>
+</div>`, { active: 'course' });
+}
+
+function messagesView(s, list) {
+  const kindName = { congrats: 'تهنئة 🎉', motivate: 'تحفيز 💪', warn: 'إنذار ⚠️' };
+  return page(`<a class="back" href="#/course">→ رجوع</a>
+<div class="sec-head"><h2>رسايلي</h2><span class="pill">${list.length}</span></div>
+${list.length ? `<div class="msg-list">${list.map((m) => `<article class="msg-card ${m.readAt ? '' : 'unread'} kind-${esc(m.kind)}">
+  <div class="msg-top"><span class="msg-kind">${kindName[m.kind] || 'رسالة'}</span><span class="msg-date">${new Date(m.createdAt).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' })}</span></div>
+  <h3>${esc(m.title)}</h3>
+  <p>${esc(m.body).replace(/\n/g, '<br>')}</p>
+</article>`).join('')}</div>` : `<section class="empty-card tone-mint">${char('empty-state', 'char-md')}<h2>مفيش رسائل لسه</h2><p class="muted">أول ما يوصلك تحفيز أو تهنئة هتلاقيه هنا.</p></section>`}`, { active: 'messages' });
+}
+
+function youtubeView() {
+  return page(`<a class="back" href="#/course">→ رجوع</a>
+<div class="sec-head"><h2>فيديوهات اليوتيوب</h2><span class="pill">عربي + English</span></div>
+<div class="yt-list">
+${PARTS.map((p) => {
+  const y = YT.find((x) => x.id === p.id) || {};
+  const frame = (v, label) => `<figure class="yt-item">
+    <figcaption class="yt-label">${label}</figcaption>
+    <div class="yt-frame">
+      <iframe src="https://www.youtube-nocookie.com/embed/${v.vid}?rel=0" title="${esc(p.title)} — ${label}"
+        loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+        referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+    </div>
+    <div class="yt-meta"><span>${esc(v.ch)}</span><span class="dot">·</span><span>${esc(v.dur)}</span></div>
+  </figure>`;
+  return `<section class="yt-part">
+    <div class="yt-head"><span class="num-badge">${p.number}</span><h3>${esc(p.title)}</h3></div>
+    <div class="yt-grid">
+      ${frame(y.ar, 'عربي')}
+      ${frame(y.en, 'English')}
+    </div>
+  </section>`;
+}).join('')}
+</div>`, { active: 'course' });
+}
+
+function aiView(s) {
+  const { done, total } = overallOf(s);
+  return page(`<a class="back" href="#/course">→ رجوع</a>
+<div class="sec-head">
+  <h2>فيديوهات الـ AI</h2>
+  <span class="pill">خلصت ${done} من ${total}</span>
+</div>
+<div class="cards ai-grid">
+${PARTS.map((p) => {
+  const pp = partPercent(s, p);
+  const pr = progressOf(s, p.id);
+  return `<div class="lesson-tile">
+    <a class="sq-card lesson-card" href="#/ai/${p.id}">
+      <span class="num-badge">${p.number}</span>
+      <div class="sq-art">${char(pr.completed ? 'course-complete' : p.pose, 'char-sq')}</div>
+      <div class="sq-txt"><h3>${esc(p.title)}</h3><p>${esc(p.subtitle)}</p></div>
+      ${bar(pp)}
+    </a>
+    <button class="note-btn" type="button" data-note="${p.id}">
+      ${char('pdf-notes', 'char-tiny')} <span>المذكرة</span>
+    </button>
+  </div>`;
+}).join('')}
+</div>`, { active: 'course' });
+}
+
+function partView(s, id) {
+  const part = PARTS.find((p) => p.id === Number(id));
+  if (!part) return notFound();
+  const pr = progressOf(s, part.id);
+  const idx = PARTS.findIndex((p) => p.id === part.id);
+  const next = PARTS[idx + 1];
+  return page(`<div class="part-wrap">
+<a class="back" href="#/ai">→ رجوع لفيديوهات الـ AI</a>
+<section class="player-card">
+  <div class="part-head">
+    <span class="num-badge">${part.number}</span>
+    <h2>${esc(part.title)}</h2>
+  </div>
+  <div class="player">
+    <div class="ratio portrait"><div id="video-holder"></div></div>
+    <div class="player-foot">
+      <span class="muted small" id="play-state">${pr.position ? `هيكمّل من ${fmtDur(pr.position)}` : 'لسه ما بدأتش'}</span>
+      <span class="small strong" id="play-pct">${pr.completed ? 'خلصته ✓' : `${pct(pr.duration ? (pr.position / pr.duration) * 100 : 0)}%`}</span>
+    </div>
+  </div>
+  ${bar(pr.duration ? Math.min(100, (pr.position / pr.duration) * 100) : 0, 'lg')}
+</section>
+
+<section class="note-card">
+  <div class="note-in">
+    ${char('pdf-notes', 'char-sm')}
+    <div>
+      <h3>مذكرة الجزء ${part.number}</h3>
+      <p class="muted small" id="note-state">${pr.noteOpens ? `فتحتها ${pr.noteOpens} مرة` : 'لسه ما فتحتهاش'}</p>
+    </div>
+    <button class="btn primary" type="button" id="open-note">افتح المذكرة</button>
+  </div>
+</section>
+
+<div class="row-btns">
+  ${next ? `<a class="btn ghost" href="#/ai/${next.id}">الجزء اللي بعده</a>` : ''}
+</div>
+</div>`, { active: 'course' });
+}
+
+function statsView(s) {
+  const { done, total, percent } = overallOf(s);
+  const watched = PARTS.reduce((sum, p) => sum + (progressOf(s, p.id).position || 0), 0);
+  const noteOpens = PARTS.reduce((sum, p) => sum + (progressOf(s, p.id).noteOpens || 0), 0);
+  return page(`<a class="back" href="#/course">→ رجوع</a>
+<div class="sec-head"><h2>إحصائياتي</h2>${char('progress', 'char-xs')}</div>
+<div class="cards kpi-grid">
+  <div class="kpi tone-lav"><span class="kpi-n">${pct(percent)}%</span><span class="kpi-l">تقدمك الكلي</span></div>
+  <div class="kpi tone-mint"><span class="kpi-n">${fmtLong(watched)}</span><span class="kpi-l">وقت مشاهدة</span></div>
+  <div class="kpi tone-sun"><span class="kpi-n">${done} / ${total}</span><span class="kpi-l">أجزاء خلصتها</span></div>
+  <div class="kpi tone-pink"><span class="kpi-n">${noteOpens}</span><span class="kpi-l">مرة فتحت مذكرات</span></div>
+</div>
+<section class="stat-card">
+  <h3>التفاصيل جزء بجزء</h3>
+  <div class="stat-list">
+  ${PARTS.map((p) => {
+    const pr = progressOf(s, p.id);
+    const pp = partPercent(s, p);
+    return `<div class="stat-row">
+      <div class="stat-head"><span>${p.number}. ${esc(p.title)}</span><span class="strong">${pct(pp)}%</span></div>
+      ${bar(pp)}
+      <div class="stat-meta">
+        <span>وقف عند ${pr.position ? fmtDur(pr.position) : '—'}</span>
+        <span>المذكرة ${pr.noteOpens ? `فتحتها ${pr.noteOpens} مرة` : 'ما فتحتهاش'}</span>
+        ${pr.completed ? '<span>خلصته ✓</span>' : ''}
+      </div>
+    </div>`;
+  }).join('')}
+  </div>
+</section>
+<section class="stat-card">
+  <button class="btn ghost" type="button" id="delete-account" aria-haspopup="dialog" aria-controls="delete-confirm">حذف حسابي</button>
+  <dialog id="delete-confirm" class="account-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
+    <h3 id="delete-title">حذف الحساب</h3>
+    <p class="muted" id="delete-description">لو حذفت حسابك، هيتحذف تقدّمك وكود دخولك نهائيًا.</p>
+    <div class="row-btns">
+      <button class="btn primary" type="button" id="delete-confirm-button">احذف حسابي نهائيًا</button>
+      <button class="btn ghost" type="button" id="delete-cancel" autofocus>إلغاء</button>
+    </div>
+    <p class="alert" id="delete-status" role="alert" hidden></p>
+  </dialog>
+</section>`, { active: 'stats' });
+}
+
+function notFound() {
+  return page(`<section class="empty-card tone-pink">${char('not-found', 'char-md')}<h2>الصفحة مش موجودة</h2><p class="muted">ارجع للكورس.</p><a class="btn primary" href="#/course">الكورس</a></section>`);
+}
+
+// ---------- player ----------
+function mountPlayer(s, part) {
+  const holder = document.getElementById('video-holder');
+  if (!holder) return;
+  const pr = progressOf(s, part.id);
+  const start = Math.max(0, Math.floor(pr.position || 0));
+  const stateEl = document.getElementById('play-state');
+  const pctEl = document.getElementById('play-pct');
+  const bars = document.querySelectorAll('.player-card .bar.lg');
+
+  const paint = (pos, dur) => {
+    if (!dur) return;
+    const share = Math.min(100, (pos / dur) * 100);
+    const done = pos / dur >= 0.9;
+    if (stateEl) stateEl.textContent = `واقف عند ${fmtDur(pos)} من ${fmtDur(dur)}`;
+    if (pctEl) pctEl.textContent = done ? 'خلصته ✓' : `${pct(share)}%`;
+    bars.forEach((b) => { const sp = b.querySelector('span'); if (sp) sp.style.width = `${share}%`; });
+  };
+
+  const persist = (position, duration, completed) => {
+    if (student() !== s) return;
+    const st = s;
+    const prev = progressOf(st, part.id);
+    st.progress = st.progress || {};
+    st.progress[part.id] = {
+      position: Math.max(prev.position || 0, Math.round(position)),
+      duration: Math.round(duration || prev.duration || 0),
+      played: Math.max(prev.played || 0, Math.round(position)),
+      noteOpens: prev.noteOpens || 0,
+      completed: completed || prev.completed || false,
+    };
+    sync(() => CS104DB.track(st, part.id, st.progress[part.id]));
+  };
+
+  const src = `https://www.youtube-nocookie.com/embed/${part.yt}?enablejsapi=1&rel=0&playsinline=1&origin=${encodeURIComponent(location.origin)}`;
+  holder.innerHTML = `<iframe class="yt-lesson" src="${src}" title="${esc(part.title)}"
+    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+    referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
+  const frame = holder.querySelector('iframe');
+  if (!frame) return;
+
+  let last = -1;
+  let duration = 0;
+  let position = 0;
+  let seeking = false;
+  let heard = false;
+
+  const send = (payload) => {
+    if (!frame.contentWindow) return;
+    frame.contentWindow.postMessage(JSON.stringify({ ...payload, id: 1, channel: 'widget' }), '*');
+  };
+  const listen = () => send({ event: 'listening' });
+  const ping = setInterval(listen, 1500);
+
+  const flush = () => {
+    if (duration && position > 0 && position !== last) {
+      last = position;
+      persist(position, duration, position / duration >= 0.9);
     }
+  };
+
+  const onMessage = (event) => {
+    if (!/^https:\/\/(www\.)?youtube(-nocookie)?\.com$/.test(event.origin)) return;
+    if (!frame.contentWindow || event.source !== frame.contentWindow) return;
+    let data = event.data;
+    if (typeof data === 'string') { try { data = JSON.parse(data); } catch { return; } }
+    if (!data || data.id !== 1) return;
+    if (data.event === 'onReady' || data.event === 'initialDelivery') {
+      heard = true;
+      clearInterval(ping);
+    }
+    const info = data.info;
+    if (!info) return;
+    if (typeof info.duration === 'number' && info.duration > 0) duration = info.duration;
+    if (typeof info.currentTime === 'number') position = info.currentTime;
+    paint(position, duration);
+    if (!seeking && start > 2 && duration && start < duration - 5) {
+      seeking = true;
+      send({ event: 'command', func: 'seekTo', args: [start, true] });
+      if (stateEl) stateEl.textContent = `هيكمّل من ${fmtDur(start)}`;
+    }
+    if (Math.abs(position - last) >= 10) {
+      last = position;
+      persist(position, duration, position / duration >= 0.9);
+    }
+    if (info.playerState === 0 && duration) {
+      paint(duration, duration);
+      persist(duration, duration, true);
+    }
+  };
+
+  window.addEventListener('message', onMessage);
+  window.addEventListener('pagehide', flush);
+  frame.addEventListener('load', listen);
+  listen();
+
+  disposePlayer = () => {
+    clearInterval(ping);
+    flush();
+    window.removeEventListener('message', onMessage);
+    window.removeEventListener('pagehide', flush);
+    disposePlayer = null;
+  };
+}
+
+// ---------- notes ----------
+function openNote(partId) {
+  const part = PARTS.find((p) => p.id === Number(partId));
+  const s = student();
+  if (!part || !s) return;
+  const st = s;
+  const pr = progressOf(st, part.id);
+  st.progress = st.progress || {};
+  st.progress[part.id] = { ...pr, noteOpens: (pr.noteOpens || 0) + 1 };
+  sync(() => CS104DB.note(st, part.id));
+  const el = document.getElementById('note-state');
+  if (el) el.textContent = `فتحتها ${st.progress[part.id].noteOpens} مرة`;
+  window.open(`./${part.note}`, '_blank', 'noopener');
+}
+
+// ---------- router ----------
+let recoverState = {};
+let recoverPoll = null;
+
+function stopRecoverPoll() {
+  if (recoverPoll) { clearInterval(recoverPoll); recoverPoll = null; }
+}
+
+function route() {
+  disposePlayer?.();
+  const hash = location.hash.replace(/^#\/?/, '');
+  const [head, arg] = hash.split('/');
+  const app = document.getElementById('app');
+  const s = student();
+
+  if (!s) {
+    stopRecoverPoll();
+    if (!head || head === '') { app.innerHTML = authHomeView(); bindTheme(); return; }
+    if (head === 'join') { app.innerHTML = joinView(); bindAuthForms(); return; }
+    if (head === 'login') { app.innerHTML = loginView(); bindAuthForms(); return; }
+    if (head === 'recover') { app.innerHTML = recoverView(recoverState); bindRecover(); bindTheme(); return; }
+    location.hash = '#/';
+    return;
   }
 
-  const sign = (val) => `${val}.${crypto.createHmac('sha256', secret).update(val).digest('base64url')}`;
-  const unsign = (raw) => {
-    if (!raw || typeof raw !== 'string') return null;
-    const i = raw.lastIndexOf('.');
-    if (i < 0) return null;
-    const val = raw.slice(0, i); const sig = raw.slice(i + 1);
-    const want = crypto.createHmac('sha256', secret).update(val).digest('base64url');
-    return safeEq(sig, want) ? val : null;
-  };
+  if (s.startReminder && head !== 'messages') {
+    app.innerHTML = reminderView(s);
+    document.getElementById('reminder-title').focus();
+    return;
+  }
+  if (!s.suggestionsDone && head !== 'suggest' && head !== 'thanks' && head !== 'code') {
+    location.hash = '#/suggest';
+    return;
+  }
+  if (head === 'code') { app.innerHTML = codeView(s); bindTheme(); bindCopy(s); return; }
+  if (head === 'suggest') { app.innerHTML = suggestView(s); bindSuggest(); bindTheme(); return; }
+  if (head === 'thanks') { app.innerHTML = thanksView(s); bindTheme(); return; }
+  if (!head || head === '') { location.hash = '#/course'; return; }
+  if (head === 'course') { app.innerHTML = courseView(s); bindTheme(); return; }
+  if (head === 'youtube') { app.innerHTML = youtubeView(); bindTheme(); return; }
+  if (head === 'ai' && !arg) { app.innerHTML = aiView(s); bindTheme(); bindNotes(); return; }
+  if (head === 'ai') {
+    app.innerHTML = partView(s, arg);
+    bindTheme();
+    const part = PARTS.find((p) => p.id === Number(arg));
+    if (part) { mountPlayer(s, part); bindNotePage(part); }
+    return;
+  }
+  if (head === 'stats') { app.innerHTML = statsView(s); bindTheme(); bindDeleteAccount(s); return; }
+  if (head === 'messages') { app.innerHTML = messagesView(s, []); bindTheme(); loadMessages(s); return; }
+  app.innerHTML = notFound(); bindTheme();
+}
 
-  const cookie = (name, value, days) => {
-    const maxAge = days ? `; Max-Age=${days * 86400}` : '';
-    return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax${maxAge}`;
-  };
+async function loadMessages(s) {
+  try {
+    const { messages } = await CS104DB.messages();
+    if (student() !== s) return;
+    const app = document.getElementById('app');
+    app.innerHTML = messagesView(s, messages);
+    bindTheme();
+    const unread = messages.filter((m) => !m.readAt);
+    if (unread.length) {
+      await Promise.all(unread.map((m) => CS104DB.readMessage(m.id).catch(() => {})));
+      s.unreadMessages = 0;
+    }
+  } catch {
+    const app = document.getElementById('app');
+    app.innerHTML = `<section class="empty-card tone-pink">${char('error', 'char-md')}<h2>تعذّر تحميل الرسائل</h2><p class="muted">جرّب تحديث الصفحة.</p></section>`;
+    bindTheme();
+  }
+}
 
-  // --- rate limiting (in memory, per process) ------------------------------
-  const hits = new Map();
-  const limited = (key, max, windowMs) => {
-    const t = Date.now();
-    const rec = hits.get(key);
-    if (!rec || t - rec.start > windowMs) { hits.set(key, { start: t, n: 1 }); return false; }
-    rec.n += 1;
-    return rec.n > max;
-  };
-
-  // --- helpers -------------------------------------------------------------
-  const respond = (status, body, headers = {}) => ({
-    status,
-    headers: { 'content-type': 'text/html; charset=utf-8', ...headers },
-    body,
+function sync(action) {
+  return Promise.resolve().then(action).catch((error) => {
+    const status = document.getElementById('sync-status');
+    if (!status) return;
+    status.hidden = false;
+    status.textContent = 'تعذّر حفظ آخر تحديث. تحقّق من الاتصال وجرّب تاني.';
   });
-  const redirect = (to, headers = {}) => ({ status: 303, headers: { location: to, ...headers }, body: '' });
-  const json = (status, obj, headers = {}) =>
-    respond(status, JSON.stringify(obj), { 'content-type': 'application/json; charset=utf-8', ...headers });
+}
 
-  async function currentStudent(req) {
-    const id = unsign(req.cookies.cs_sid);
-    if (!id) return null;
-    const s = await db.get(`SELECT * FROM students WHERE id=?`, [id]);
-    return s || null;
-  }
-  const isAdmin = (req) => unsign(req.cookies.cs_adm) === 'admin';
-  const adminPinSet = async () =>
-    !!(await db.get(`SELECT value FROM settings WHERE key='admin_pin'`));
+function bindDeleteAccount(s) {
+  const toggle = document.getElementById('delete-account');
+  const panel = document.getElementById('delete-confirm');
+  const confirm = document.getElementById('delete-confirm-button');
+  const cancel = document.getElementById('delete-cancel');
+  const status = document.getElementById('delete-status');
+  if (!toggle || !panel) return;
 
-  async function logEvent(kind, studentId, partId, meta) {
-    await db.run(`INSERT INTO events (student_id,part_id,kind,at,meta) VALUES (?,?,?,?,?)`,
-      [studentId || null, partId || null, kind, now(), meta ? JSON.stringify(meta) : null]);
-  }
-
-  async function publishedParts() {
-    return db.all(`SELECT * FROM parts WHERE published=1 ORDER BY number, id`);
-  }
-  async function allParts() {
-    return db.all(`SELECT * FROM parts ORDER BY number, id`);
-  }
-  async function progressRows(studentId) {
-    return db.all(
-      `SELECT pr.part_id, pr.position_s, pr.watched_s, pr.duration_s, pr.percent, pr.completed, pr.updated_at,
-              (SELECT COUNT(*) FROM note_opens n WHERE n.student_id=? AND n.part_id=pr.part_id) AS note_opens
-       FROM progress pr WHERE pr.student_id=?`,
-      [studentId, studentId],
-    );
-  }
-  async function partDetailRows(studentId) {
-    return db.all(
-      `SELECT p.id AS part_id, p.number, p.title,
-              pr.position_s, pr.watched_s, pr.duration_s, pr.percent, pr.completed, pr.updated_at,
-              (SELECT COUNT(*) FROM note_opens n WHERE n.student_id=? AND n.part_id=p.id) AS note_opens
-       FROM parts p
-       LEFT JOIN progress pr ON pr.part_id=p.id AND pr.student_id=?
-       WHERE p.published=1 ORDER BY p.number, p.id`,
-      [studentId, studentId],
-    );
-  }
-
-  function totalsFrom(rows, partsCount) {
-    const done = rows.filter((r) => r.completed).length;
-    const watched = rows.reduce((a, r) => a + (r.watched_s || 0), 0);
-    const noteOpens = rows.reduce((a, r) => a + (r.note_opens || 0), 0);
-    const overall = partsCount ? rows.reduce((a, r) => a + (r.percent || 0), 0) / partsCount : 0;
-    return { done, watched, noteOpens, overall };
-  }
-
-  // --- student routes ------------------------------------------------------
-  async function home(req) {
-    const s = await currentStudent(req);
-    if (s) return redirect('/course');
-    return respond(200, v.landing({ error: req.query.get('e') }));
-  }
-
-  async function join(req) {
-    const name = String(req.form.name || '').trim().replace(/\s+/g, ' ');
-    if (name.length < 2 || name.length > 60) return redirect('/?e=' + encodeURIComponent('اكتب اسم صحيح (حرفين على الأقل).'));
-    let code = randCode();
-    for (let i = 0; i < 5; i++) {
-      const clash = await db.get(`SELECT 1 AS x FROM students WHERE code=?`, [normCode(code)]);
-      if (!clash) break;
-      code = randCode();
+  const confirmLabel = confirm.textContent;
+  toggle.onclick = () => {
+    status.hidden = true;
+    panel.showModal();
+  };
+  panel.oncancel = (event) => { if (confirm.disabled) event.preventDefault(); };
+  cancel.onclick = () => panel.close();
+  confirm.onclick = async () => {
+    toggle.disabled = confirm.disabled = cancel.disabled = true;
+    confirm.textContent = 'جاري الحذف…';
+    status.hidden = true;
+    try {
+      await CS104DB.deleteAccount(s);
+      panel.close();
+      currentStudent = null;
+      accountDeleted = true;
+      location.hash = '#/';
+      route();
+    } catch (error) {
+      status.textContent = error.status === 401 ? 'الجلسة انتهت. ادخل بكودك تاني قبل الحذف.'
+        : error.status === 409 ? error.message : 'تعذّر حذف الحساب دلوقتي. جرّب تاني.';
+      status.hidden = false;
+    } finally {
+      toggle.disabled = confirm.disabled = cancel.disabled = false;
+      confirm.textContent = confirmLabel;
     }
-    const id = 'stu_' + crypto.randomBytes(9).toString('hex');
-    const t = now();
-    await db.run(`INSERT INTO students (id,name,code,created_at,last_seen_at) VALUES (?,?,?,?,?)`,
-      [id, name, normCode(code), t, t]);
-    await logEvent('join', id, null, { name });
-    const s = await db.get(`SELECT * FROM students WHERE id=?`, [id]);
-    return respond(200, v.codePage(s), {
-      'set-cookie': cookie('cs_sid', sign(id), SESSION_DAYS),
+  };
+}
+
+document.addEventListener('click', async (event) => {
+  const control = event.target.closest('#acknowledge-start');
+  const s = student();
+  if (!control || !s?.startReminder) return;
+  control.disabled = true;
+  try {
+    const { reminder } = await CS104DB.acknowledgeReminder(s, s.startReminder.stage);
+    if (student() !== s) return;
+    s.startReminder = reminder;
+    if (reminder) route();
+    else location.hash = '#/ai/1';
+  } catch (error) {
+    const status = document.getElementById('sync-status');
+    if (status) { status.hidden = false; status.textContent = error.message; }
+  } finally { control.disabled = false; }
+});
+
+function checkOpenReminder() {
+  const s = student();
+  if (!s || document.visibilityState !== 'visible') return;
+  CS104DB.reminder().then(({ reminder }) => {
+    if (student() !== s || s.startReminder?.stage === reminder?.stage) return;
+    s.startReminder = reminder;
+    route();
+  }).catch(() => {});
+}
+document.addEventListener('visibilitychange', checkOpenReminder);
+setInterval(checkOpenReminder, 60000);
+
+function bindTheme() {
+  const logout = document.getElementById('logout');
+  if (logout) logout.onclick = async () => {
+    logout.disabled = true;
+    try {
+      disposePlayer?.();
+      await CS104DB.logout();
+      currentStudent = null;
+      location.hash = '#/';
+      route();
+    } catch {
+      logout.disabled = false;
+      await sync(() => { throw new Error('Logout failed'); });
+    }
+  };
+  const b = document.querySelector('[data-theme-toggle]');
+  if (!b) return;
+  const paint = () => {
+    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    b.textContent = dark ? '☀' : '☾';
+    b.setAttribute('aria-label', dark ? 'الوضع الفاتح' : 'الوضع الليلي');
+  };
+  paint();
+  b.onclick = () => {
+    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark');
+    try { localStorage.setItem(THEME_KEY, dark ? 'light' : 'dark'); } catch {}
+    paint();
+  };
+}
+
+function bindNotes() {
+  document.querySelectorAll('[data-note]').forEach((btn) => {
+    btn.addEventListener('click', () => openNote(btn.getAttribute('data-note')));
+  });
+}
+
+function bindNotePage(part) {
+  const btn = document.getElementById('open-note');
+  if (btn) btn.addEventListener('click', () => openNote(part.id));
+}
+
+function bindCopy(s) {
+  const btn = document.getElementById('copy-code');
+  const note = document.getElementById('copy-note');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(s.code); if (note) note.textContent = 'اتنسخ ✓'; }
+    catch { if (note) note.textContent = 'اكتبه بإيدك: ' + s.code; }
+  });
+}
+
+function bindAuthForms() {
+  bindTheme();
+  const status = document.getElementById('auth-status');
+  const join = document.getElementById('join-form');
+  const login = document.getElementById('login-form');
+
+  if (join) join.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const name = String(new FormData(event.currentTarget).get('name') || '').trim();
+    status.textContent = '';
+    const button = join.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      if (name.length < 2) throw new Error('اكتب اسمك الأول.');
+      currentStudent = await CS104DB.register(name);
+      location.hash = '#/code';
+    } catch (error) {
+      status.textContent = error instanceof TypeError ? 'تعذّر الاتصال. جرّب تاني.' : error.message;
+    } finally { button.disabled = false; }
+  });
+
+  if (login) login.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const code = String(new FormData(event.currentTarget).get('code') || '');
+    status.textContent = '';
+    const button = login.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      currentStudent = await CS104DB.login(code);
+      location.hash = '#/course';
+    } catch (error) {
+      status.textContent = error instanceof TypeError ? 'تعذّر الاتصال. جرّب تاني.' : error.message;
+    } finally { button.disabled = false; }
+  });
+}
+
+function bindSuggest() {
+  const form = document.getElementById('suggest-form');
+  if (!form) return;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    const s = student();
+    try {
+      await CS104DB.suggestions(String(data.get('additions') || ''), String(data.get('subject') || ''));
+      if (student() !== s) return;
+      s.suggestionsDone = true;
+      location.hash = '#/thanks';
+    } catch (error) {
+      button.disabled = false;
+      const app = document.getElementById('app');
+      app.innerHTML = suggestView(s, error.message);
+      bindSuggest();
+      bindTheme();
+    }
+  });
+}
+
+function bindRecover() {
+  const form = document.getElementById('recover-form');
+  const status = document.getElementById('auth-status');
+  if (form) {
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const name = String(new FormData(event.currentTarget).get('name') || '').trim();
+      const button = form.querySelector('button[type="submit"]');
+      button.disabled = true;
+      try {
+        const { matches } = await CS104DB.recoverSearch(name);
+        recoverState = { matches, query: name };
+        document.getElementById('app').innerHTML = recoverView(recoverState);
+        bindRecover();
+        bindTheme();
+      } catch (error) {
+        status.textContent = error.message;
+        button.disabled = false;
+      }
     });
   }
-
-  async function login(req) {
-    const raw = String(req.form.code || '');
-    const key = normCode(raw);
-    const ip = req.ip || 'x';
-    if (limited('login:' + ip, 20, 10 * 60 * 1000)) {
-      return respond(429, v.landing({ error: 'محاولات كتير. استنى شوية وجرب تاني.' }));
-    }
-    const s = await db.get(`SELECT * FROM students WHERE code=?`, [key]);
-    if (!s) return respond(401, v.landing({ error: 'الكود مش صح. راجع الكود وجرب تاني.' }));
-    await db.run(`UPDATE students SET last_seen_at=? WHERE id=?`, [now(), s.id]);
-    await logEvent('login', s.id, null, null);
-    return redirect('/course', { 'set-cookie': cookie('cs_sid', sign(s.id), SESSION_DAYS) });
-  }
-
-  async function enter(req) {
-    const key = normCode(req.query.get('code'));
-    const s = await db.get(`SELECT * FROM students WHERE code=?`, [key]);
-    if (!s) return respond(401, v.landing({ error: 'اللينك ده مش شغال. اكتب الكود بإيدك.' }));
-    await db.run(`UPDATE students SET last_seen_at=? WHERE id=?`, [now(), s.id]);
-    return redirect('/course', { 'set-cookie': cookie('cs_sid', sign(s.id), SESSION_DAYS) });
-  }
-
-  async function logout(req) {
-    return redirect('/', { 'set-cookie': cookie('cs_sid', '', 0) });
-  }
-
-  async function course(req, s) {
-    const parts = await publishedParts();
-    const rows = await progressRows(s.id);
-    await db.run(`UPDATE students SET last_seen_at=? WHERE id=?`, [now(), s.id]);
-    return respond(200, v.coursePage({ student: s, parts, rows }));
-  }
-
-  async function part(req, s, id) {
-    const all = await publishedParts();
-    const p = all.find((x) => String(x.id) === String(id));
-    if (!p) return respond(404, v.notFound());
-    const idx = all.indexOf(p);
-    const prog = await db.get(`SELECT * FROM progress WHERE student_id=? AND part_id=?`, [s.id, p.id]);
-    const opens = await db.get(`SELECT COUNT(*) AS n FROM note_opens WHERE student_id=? AND part_id=?`, [s.id, p.id]);
-    await db.run(`UPDATE students SET last_seen_at=? WHERE id=?`, [now(), s.id]);
-    if (p.youtube_id || p.video_file) await logEvent('video_open', s.id, p.id, null);
-    return respond(200, v.partPage({
-      student: s, part: p, prev: all[idx - 1] || null, next: all[idx + 1] || null,
-      prog: prog || null, noteOpens: opens.n,
-    }));
-  }
-
-  async function note(req, s, id) {
-    const p = await db.get(`SELECT * FROM parts WHERE id=? AND published=1`, [Number(id)]);
-    if (!p || !p.note_file) return respond(404, v.notFound());
-    await db.run(`INSERT INTO note_opens (student_id,part_id,opened_at) VALUES (?,?,?)`, [s.id, p.id, now()]);
-    await logEvent('note_open', s.id, p.id, null);
-    return { status: 200, stream: { name: p.note_file, download: p.note_name || 'note.pdf' } };
-  }
-
-  async function apiProgress(req, s) {
-    let body;
-    try { body = JSON.parse(req.body.toString('utf8') || '{}'); } catch { return json(400, { error: 'bad json' }); }
-    const p = await db.get(`SELECT * FROM parts WHERE id=? AND published=1`, [Number(body.partId)]);
-    if (!p) return json(404, { error: 'no part' });
-    const duration = Math.max(0, Number(body.duration) || 0);
-    let position = Math.max(0, Number(body.position) || 0);
-    const played = Math.min(120, Math.max(0, Number(body.played) || 0));
-    if (duration > 0 && position > duration) position = duration;
-    const cur = await db.get(`SELECT * FROM progress WHERE student_id=? AND part_id=?`, [s.id, p.id]);
-    const watched = (cur ? cur.watched_s : 0) + played;
-    const maxPos = Math.max(cur ? cur.position_s : 0, position);
-    const pctv = duration > 0 ? Math.min(100, (maxPos / duration) * 100) : (cur ? cur.percent : 0);
-    const completed = pctv >= 90 ? 1 : (cur ? cur.completed : 0);
-    const t = now();
-    if (cur) {
-      await db.run(
-        `UPDATE progress SET position_s=?, watched_s=?, duration_s=?, percent=?, completed=?, updated_at=?
-         WHERE student_id=? AND part_id=?`,
-        [maxPos, watched, duration || cur.duration_s, pctv, completed, t, s.id, p.id],
-      );
-    } else {
-      await db.run(
-        `INSERT INTO progress (student_id,part_id,position_s,watched_s,duration_s,percent,completed,updated_at)
-         VALUES (?,?,?,?,?,?,?,?)`,
-        [s.id, p.id, maxPos, watched, duration, pctv, completed, t],
-      );
-    }
-    if (completed && (!cur || !cur.completed)) await logEvent('complete', s.id, p.id, null);
-    await db.run(`UPDATE students SET last_seen_at=? WHERE id=?`, [t, s.id]);
-    return json(200, { percent: Math.round(pctv), completed: !!completed });
-  }
-
-  async function stats(req, s) {
-    const parts = await publishedParts();
-    const rows = await partDetailRows(s.id);
-    const totals = totalsFrom(rows, parts.length);
-    return respond(200, v.studentStats({ student: s, parts, rows, totals }));
-  }
-
-  // --- admin routes --------------------------------------------------------
-  async function adminHome(req, _s) {
-    if (!(await adminPinSet())) return respond(200, v.adminLogin({ setup: true }));
-    if (!isAdmin(req)) return respond(200, v.adminLogin({ setup: false, error: req.query.get('e') }));
-    return redirect('/admin/overview');
-  }
-
-  async function adminSetup(req, _s) {
-    if (await adminPinSet()) return redirect('/admin');
-    const pin = String(req.form.pin || '');
-    const pin2 = String(req.form.pin2 || '');
-    if (pin.length < 6) return respond(400, v.adminLogin({ setup: true, error: 'الكود لازم ٦ أرقام على الأقل.' }));
-    if (pin !== pin2) return respond(400, v.adminLogin({ setup: true, error: 'الكودين مش زي بعض.' }));
-    const salt = crypto.randomBytes(16).toString('hex');
-    await db.run(`INSERT INTO settings (key,value) VALUES ('admin_pin',?)`, [`${salt}:${hashPin(pin, salt)}`]);
-    return redirect('/admin/overview', { 'set-cookie': cookie('cs_adm', sign('admin'), 30) });
-  }
-
-  async function adminLoginPost(req, _s) {
-    const rec = await db.get(`SELECT value FROM settings WHERE key='admin_pin'`);
-    if (!rec) return redirect('/admin');
-    const ip = req.ip || 'x';
-    if (limited('admin:' + ip, 8, 10 * 60 * 1000)) {
-      return respond(429, v.adminLogin({ setup: false, error: 'محاولات كتير. استنى ١٠ دقايق.' }));
-    }
-    const [salt, hash] = rec.value.split(':');
-    const ok = safeEq(hashPin(String(req.form.pin || ''), salt), hash);
-    if (!ok) return respond(401, v.adminLogin({ setup: false, error: 'كود الدخول غلط.' }));
-    return redirect('/admin/overview', { 'set-cookie': cookie('cs_adm', sign('admin'), 30) });
-  }
-
-  async function adminOverview(req, _s) {
-    const parts = await allParts();
-    const students = await db.get(`SELECT COUNT(*) AS n FROM students`);
-    const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
-    const active7 = await db.get(`SELECT COUNT(*) AS n FROM students WHERE last_seen_at >= ?`, [weekAgo]);
-    const watched = await db.get(`SELECT COALESCE(SUM(watched_s),0) AS n FROM progress`);
-    const noteOpens = await db.get(`SELECT COUNT(*) AS n FROM note_opens`);
-    const perPart = [];
-    for (const p of parts) {
-      const a = await db.get(
-        `SELECT COUNT(*) AS started, COALESCE(AVG(percent),0) AS avg,
-                COALESCE(SUM(completed),0) AS done FROM progress WHERE part_id=?`, [p.id]);
-      const n = await db.get(`SELECT COUNT(*) AS n FROM note_opens WHERE part_id=?`, [p.id]);
-      perPart.push({ number: p.number, title: p.title, started: a.started, done: a.done, avg: a.avg, note_opens: n.n });
-    }
-    const recent = await db.all(
-      `SELECT e.at, e.kind, s.name AS student_name, p.title AS part_title
-       FROM events e
-       LEFT JOIN students s ON s.id = e.student_id
-       LEFT JOIN parts p ON p.id = e.part_id
-       ORDER BY e.id DESC LIMIT 25`);
-    return respond(200, v.adminOverview({
-      stats: { students: students.n, active7: active7.n, watched: watched.n, noteOpens: noteOpens.n },
-      perPart, recent,
-    }));
-  }
-
-  async function adminStudents(req, _s) {
-    const rows = await db.all(
-      `SELECT s.id, s.name, s.code, s.last_seen_at,
-              COALESCE(SUM(pr.watched_s),0) AS watched,
-              COALESCE(AVG(pr.percent),0) AS percent,
-              (SELECT COUNT(*) FROM note_opens n WHERE n.student_id=s.id) AS note_opens
-       FROM students s LEFT JOIN progress pr ON pr.student_id=s.id
-       GROUP BY s.id
-       ORDER BY COALESCE(s.last_seen_at,'') DESC`);
-    return respond(200, v.adminStudents({ rows }));
-  }
-
-  async function adminStudent(req, _s, id) {
-    const s = await db.get(`SELECT * FROM students WHERE id=?`, [id]);
-    if (!s) return respond(404, v.notFound());
-    const parts = await publishedParts();
-    const rows = await partDetailRows(s.id);
-    const totals = totalsFrom(rows, parts.length);
-    return respond(200, v.adminStudent({ student: s, parts, rows, totals }));
-  }
-
-  async function adminDeleteStudent(req, _s, id) {
-    await db.run(`DELETE FROM progress WHERE student_id=?`, [id]);
-    await db.run(`DELETE FROM note_opens WHERE student_id=?`, [id]);
-    await db.run(`DELETE FROM students WHERE id=?`, [id]);
-    return redirect('/admin/students');
-  }
-
-
-  async function adminExport(req, _s) {
-    const parts = await allParts();
-    const students = await db.all(`SELECT * FROM students ORDER BY created_at`);
-    const head = ['الاسم', 'الكود', 'تاريخ التسجيل', 'آخر دخول', 'التقدم الكلي %', 'وقت المشاهدة (ثانية)', 'مرات فتح المذكرات'];
-    for (const p of parts) { head.push(`الجزء ${p.number} %`, `الجزء ${p.number} وقت (ثانية)`, `الجزء ${p.number} مذكرة`); }
-    const lines = [head.join(',')];
-    for (const st of students) {
-      const rows = await partDetailRows(st.id);
-      const totals = totalsFrom(rows, parts.length);
-      const byId = new Map(rows.map((r) => [r.part_id, r]));
-      const cells = [st.name, st.code, st.created_at, st.last_seen_at || '', Math.round(totals.overall),
-        Math.round(totals.watched), totals.noteOpens];
-      for (const p of parts) {
-        const r = byId.get(p.id) || {};
-        cells.push(Math.round(r.percent || 0), Math.round(r.watched_s || 0), r.note_opens || 0);
-      }
-      lines.push(cells.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','));
-    }
-    return {
-      status: 200,
-      headers: {
-        'content-type': 'text/csv; charset=utf-8',
-        'content-disposition': `attachment; filename="cs104-students.csv"`,
-      },
-      body: '\ufeff' + lines.join('\r\n'),
-    };
-  }
-
-  async function adminContent(req, _s) {
-    const parts = await allParts();
-    return respond(200, v.adminContent({ parts }));
-  }
-
-  async function partSave(req, _s, id) {
-    const f = req.form;
-    const cur = await db.get(`SELECT * FROM parts WHERE id=?`, [Number(id)]);
-    if (!cur) return respond(404, v.notFound());
-    const youtube = String(f.youtube_id || '').trim();
-    const ytId = youtube ? (youtube.match(/[-\w]{11}/)?.[0] || youtube) : null;
-    await db.run(
-      `UPDATE parts SET number=?, title=?, subtitle=?, youtube_id=?, published=? WHERE id=?`,
-      [Number(f.number) || cur.number, String(f.title || cur.title).trim(), String(f.subtitle || '').trim(),
-       ytId, f.published ? 1 : 0, cur.id],
-    );
-    return redirect('/admin/content');
-  }
-
-  async function partNew(req, _s) {
-    const f = req.form;
-    const youtube = String(f.youtube_id || '').trim();
-    const ytId = youtube ? (youtube.match(/[-\w]{11}/)?.[0] || youtube) : null;
-    await db.run(
-      `INSERT INTO parts (number,title,subtitle,youtube_id,published,created_at) VALUES (?,?,?,?,1,?)`,
-      [Number(f.number) || 99, String(f.title || 'جزء جديد').trim(), String(f.subtitle || '').trim(), ytId, now()],
-    );
-    return redirect('/admin/content');
-  }
-
-  async function partDelete(req, _s, id) {
-    await db.run(`DELETE FROM progress WHERE part_id=?`, [Number(id)]);
-    await db.run(`DELETE FROM note_opens WHERE part_id=?`, [Number(id)]);
-    await db.run(`DELETE FROM parts WHERE id=?`, [Number(id)]);
-    return redirect('/admin/content');
-  }
-
-  async function partUpload(req, _s, id) {
-    const p = await db.get(`SELECT * FROM parts WHERE id=?`, [Number(id)]);
-    if (!p) return respond(404, v.notFound());
-    const files = req.files || {};
-    let videoFile = p.video_file, noteFile = p.note_file, noteName = p.note_name;
-    if (files.video && files.video.buffer && files.video.buffer.length) {
-      if (!/^video\//.test(files.video.mime || '') && !/\.mp4$/i.test(files.video.filename || '')) {
-        return respond(400, v.adminContent({ parts: await allParts() }));
-      }
-      videoFile = await storage.put(files.video.filename, files.video.buffer, files.video.mime);
-    }
-    if (files.note && files.note.buffer && files.note.buffer.length) {
-      if (!/pdf/i.test(files.note.mime || '') && !/\.pdf$/i.test(files.note.filename || '')) {
-        return respond(400, v.adminContent({ parts: await allParts() }));
-      }
-      noteFile = await storage.put(files.note.filename, files.note.buffer, files.note.mime);
-      noteName = files.note.filename;
-    }
-    await db.run(`UPDATE parts SET video_file=?, note_file=?, note_name=? WHERE id=?`,
-      [videoFile, noteFile, noteName, p.id]);
-    return redirect('/admin/content');
-  }
-
-  async function adminPinChange(req, _s) {
-    const rec = await db.get(`SELECT value FROM settings WHERE key='admin_pin'`);
-    const [salt, hash] = rec.value.split(':');
-    const ok = safeEq(hashPin(String(req.form.old || ''), salt), hash);
-    if (!ok) return respond(401, v.adminSettings({ error: 'الكود الحالي غلط.', storage: storage.describe() }));
-    const pin = String(req.form.pin || '');
-    if (pin.length < 6) return respond(400, v.adminSettings({ error: 'الكود الجديد لازم ٦ أرقام على الأقل.', storage: storage.describe() }));
-    const salt2 = crypto.randomBytes(16).toString('hex');
-    await db.run(`UPDATE settings SET value=? WHERE key='admin_pin'`, [`${salt2}:${hashPin(pin, salt2)}`]);
-    return respond(200, v.adminSettings({ ok: 'اتغير. الكود الجديد شغال من دلوقتي.', storage: storage.describe() }));
-  }
-
-  async function adminSettingsPage(req, _s) {
-    return respond(200, v.adminSettings({
-      error: req.query.get('e'), ok: req.query.get('ok'), storage: storage.describe(),
-    }));
-  }
-
-  // --- router --------------------------------------------------------------
-  const routes = [
-    ['GET', /^\/$/, home],
-    ['POST', /^\/join$/, join],
-    ['POST', /^\/login$/, login],
-    ['GET', /^\/enter$/, enter],
-    ['POST', /^\/logout$/, logout],
-    ['GET', /^\/course$/, course],
-    ['GET', /^\/part\/(\d+)$/, part],
-    ['GET', /^\/note\/(\d+)$/, note],
-    ['POST', /^\/api\/progress$/, apiProgress],
-    ['GET', /^\/stats$/, stats],
-    ['GET', /^\/admin$/, adminHome],
-    ['POST', /^\/admin\/setup$/, adminSetup],
-    ['POST', /^\/admin\/login$/, adminLoginPost],
-    ['POST', /^\/admin\/logout$/, (req) => redirect('/admin', { 'set-cookie': cookie('cs_adm', '', 0) })],
-    ['GET', /^\/admin\/overview$/, adminOverview, 'admin'],
-    ['GET', /^\/admin\/students$/, adminStudents, 'admin'],
-    ['GET', /^\/admin\/student\/([\w-]+)$/, adminStudent, 'admin'],
-    ['POST', /^\/admin\/student\/([\w-]+)\/delete$/, adminDeleteStudent, 'admin'],
-    ['GET', /^\/admin\/content$/, adminContent, 'admin'],
-    ['GET', /^\/admin\/export\.csv$/, adminExport, 'admin'],
-    ['POST', /^\/admin\/part\/new$/, partNew, 'admin'],
-    ['POST', /^\/admin\/part\/(\d+)\/save$/, partSave, 'admin'],
-    ['POST', /^\/admin\/part\/(\d+)\/delete$/, partDelete, 'admin'],
-    ['POST', /^\/admin\/part\/(\d+)\/upload$/, partUpload, 'admin'],
-    ['GET', /^\/admin\/settings$/, adminSettingsPage, 'admin'],
-    ['POST', /^\/admin\/pin$/, adminPinChange, 'admin'],
-    ['GET', /^\/health$/, () => json(200, { ok: true })],
-  ];
-
-  const studentRoutes = new Set([course, part, note, apiProgress, stats]);
-
-  async function handle(req) {
-    try {
-      for (const [method, re, fn, guard] of routes) {
-        if (req.method !== method) continue;
-        const m = re.exec(req.path);
-        if (!m) continue;
-        if (guard === 'admin' && !isAdmin(req)) return redirect('/admin');
-        let student = null;
-        if (studentRoutes.has(fn)) {
-          student = await currentStudent(req);
-          if (!student) return redirect('/');
+  document.querySelectorAll('[data-recover]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const id = button.getAttribute('data-recover');
+      const match = (recoverState.matches || []).find((m) => m.id === id);
+      button.disabled = true;
+      try {
+        const result = await CS104DB.recoverRequest(id);
+        if (result.status === 'instant') {
+          recoverState = { code: result.code };
+          document.getElementById('app').innerHTML = recoverView(recoverState);
+          bindRecover();
+          bindTheme();
+          return;
         }
-        const args = m.slice(1).map((x) => x);
-        return await fn(req, student, ...args);
+        recoverState = { pending: true, requestId: result.requestId, pendingName: match?.name || '' };
+        document.getElementById('app').innerHTML = recoverView(recoverState);
+        bindRecover();
+        bindTheme();
+        stopRecoverPoll();
+        recoverPoll = setInterval(async () => {
+          try {
+            const check = await CS104DB.recoverStatus(result.requestId);
+            if (check.status === 'approved' && check.code) {
+              stopRecoverPoll();
+              recoverState = { code: check.code };
+              document.getElementById('app').innerHTML = recoverView(recoverState);
+              bindRecover();
+              bindTheme();
+            } else if (check.status === 'rejected') {
+              stopRecoverPoll();
+              recoverState = { error: 'صاحب المنصة رفض الطلب. كلمه لو الحساب بتاعك فعلًا.' };
+              document.getElementById('app').innerHTML = recoverView(recoverState);
+              bindRecover();
+              bindTheme();
+            }
+          } catch { /* keep polling */ }
+        }, 5000);
+      } catch (error) {
+        button.disabled = false;
+        recoverState = { ...recoverState, error: error.message };
+        document.getElementById('app').innerHTML = recoverView(recoverState);
+        bindRecover();
+        bindTheme();
       }
-      return respond(404, v.notFound());
-    } catch (err) {
-      console.error('handler error', req.method, req.path, err);
-      return respond(500, v.layout({
-        title: 'خطأ', body: `<section class="card center"><h2>حصلت مشكلة</h2><p class="muted">جرّب تحديث الصفحة.</p></section>`,
-      }));
-    }
+    });
+  });
+  const copy = document.getElementById('copy-code');
+  if (copy) {
+    copy.addEventListener('click', async () => {
+      const note = document.getElementById('copy-note');
+      try { await navigator.clipboard.writeText(recoverState.code); if (note) note.textContent = 'اتنسخ ✓'; }
+      catch { if (note) note.textContent = 'اكتبه بإيدك: ' + recoverState.code; }
+    });
   }
-
-  return { handle };
 }
 
-module.exports = { createApp };
+async function start() {
+  window.addEventListener('hashchange', route);
+  try { currentStudent = await CS104DB.me(); }
+  catch {
+    document.getElementById('app').innerHTML = authHomeView('تعذّر تحميل الحساب. حدّث الصفحة وجرّب تاني.');
+    bindTheme();
+    return;
+  }
+  route();
+  CS104DB.recordVisit().catch(() => {});
+}
+start();
