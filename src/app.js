@@ -196,37 +196,24 @@ function shortMask(masked) {
 
 function joinView() {
   const st = joinState;
-  const matching = st.phase === 'match' || st.phase === 'proof';
+  const matching = st.phase === 'match';
   const head = matching
     ? `<h1>انت عندك حساب بالفعل</h1>
       <p>في حساب على المنصة بالاسم ده. لو ده حسابك ادخل عليه على طول بدل ما تعمل حساب جديد.</p>`
     : `<h1>حساب جديد</h1>
       <p>اكتب اسمك زي ما بتحب يظهر، والمنصة هتطلعلك كود تدخل بيه بعد كده.</p>`;
-  const list = st.phase === 'match' ? `<div class="rec-results">
-    ${st.matches.map((m, index) => `<label class="rec-row pick-row">
-      <input type="radio" name="pick" value="${esc(m.id)}" ${index === 0 ? 'checked' : ''}>
-      <span class="rec-info">
-        <b>${esc(m.name)}</b>
-        <span class="rec-meta"><bdi dir="ltr">${esc(shortMask(m.maskedCode))}</bdi> · سجّل ${new Date(m.joined).toLocaleDateString('ar-EG', { dateStyle: 'medium', timeZone: 'Africa/Cairo' })}</span>
-      </span>
-    </label>`).join('')}
-  </div>` : '';
-  const chosen = st.phase === 'proof'
-    ? (st.matches.find((m) => m.id === st.chosen) || st.matches[0])
-    : null;
-  const body = st.phase === 'match' ? `<div class="stack">
-      ${list}
+  const body = matching ? `<div class="stack">
+      <div class="rec-results">
+        ${st.matches.map((m, index) => `<label class="rec-row pick-row">
+          <input type="radio" name="pick" value="${esc(m.id)}" ${index === 0 ? 'checked' : ''}>
+          <span class="rec-info">
+            <b>${esc(m.name)}</b>
+            <span class="rec-meta"><bdi dir="ltr">${esc(shortMask(m.maskedCode))}</bdi> · سجّل ${new Date(m.joined).toLocaleDateString('ar-EG', { dateStyle: 'medium', timeZone: 'Africa/Cairo' })}</span>
+          </span>
+        </label>`).join('')}
+      </div>
       <button class="btn primary wide" type="button" id="claim-yes">أيوه ده حسابي</button>
       <button class="btn ghost wide" type="button" id="claim-no">لا، ده مش حسابي — كمّل تسجيل جديد</button>
-    </div>`
-    : st.phase === 'proof' ? `<div class="stack">
-      <div class="rec-row"><span class="rec-info"><b>${esc(chosen.name)}</b><span class="rec-meta"><bdi dir="ltr">${esc(shortMask(chosen.maskedCode))}</bdi></span></span></div>
-      <form id="join-proof" class="stack">
-        <label class="field"><span>آخر ٤ حروف من كودك</span><input name="proof" required maxlength="40" dir="ltr" placeholder="••••" autocomplete="off" spellcheck="false"></label>
-        <p class="hint">عشان نتأكد إنه حسابك: اكتب آخر ٤ حروف أو أرقام من الكود اللي بدأ بـ CS104. لو مش معاك الكود، <a href="#/recover">استعيد حسابك بالاسم</a>.</p>
-        <button class="btn primary wide" type="submit">دخول لحسابي</button>
-        <button class="btn ghost wide" type="button" id="claim-back">رجوع</button>
-      </form>
     </div>`
     : `<form id="join-form" class="stack">
         <label class="field"><span>اسمك</span><input name="name" required maxlength="60" autocomplete="name" placeholder="اكتب اسمك"></label>
@@ -1071,8 +1058,6 @@ function bindAuthForms() {
   const login = document.getElementById('login-form');
   const claimYes = document.getElementById('claim-yes');
   const claimNo = document.getElementById('claim-no');
-  const claimBack = document.getElementById('claim-back');
-  const proof = document.getElementById('join-proof');
 
   if (join) join.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -1102,15 +1087,20 @@ function bindAuthForms() {
     } finally { button.disabled = false; }
   });
 
-  if (claimYes) claimYes.addEventListener('click', () => {
+  if (claimYes) claimYes.addEventListener('click', async () => {
     const picked = document.querySelector('input[name="pick"]:checked');
-    joinState = { ...joinState, phase: 'proof', chosen: picked ? picked.value : joinState.chosen };
-    rerenderJoin();
-  });
-
-  if (claimBack) claimBack.addEventListener('click', () => {
-    joinState = { ...joinState, phase: 'match' };
-    rerenderJoin();
+    const chosen = picked ? picked.value : joinState.chosen;
+    status.textContent = '';
+    claimYes.disabled = true;
+    try {
+      const result = await CS104DB.claimAccount(chosen, joinState.matchId);
+      joinState = {};
+      currentStudent = result;
+      location.hash = '#/course';
+    } catch (error) {
+      status.textContent = error instanceof TypeError ? 'تعذّر الاتصال. جرّب تاني.' : error.message;
+      claimYes.disabled = false;
+    }
   });
 
   if (claimNo) claimNo.addEventListener('click', async () => {
@@ -1125,22 +1115,6 @@ function bindAuthForms() {
       status.textContent = error instanceof TypeError ? 'تعذّر الاتصال. جرّب تاني.' : error.message;
       claimNo.disabled = false;
     }
-  });
-
-  if (proof) proof.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const value = String(new FormData(event.currentTarget).get('proof') || '').trim();
-    status.textContent = '';
-    const button = proof.querySelector('button[type="submit"]');
-    button.disabled = true;
-    try {
-      const result = await CS104DB.claimAccount(joinState.chosen, value, joinState.matchId);
-      joinState = {};
-      currentStudent = result;
-      location.hash = '#/course';
-    } catch (error) {
-      status.textContent = error instanceof TypeError ? 'تعذّر الاتصال. جرّب تاني.' : error.message;
-    } finally { button.disabled = false; }
   });
 
   if (login) login.addEventListener('submit', async (event) => {

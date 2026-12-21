@@ -314,17 +314,12 @@ async function login(env, data, previousToken) {
 }
 
 async function claimAccount(env, request, data, previousToken) {
-  if (limited('claim:' + clientKey(request), 8, 10 * 60 * 1000)) return fail(429, 'محاولات كتير. استنى شوية وجرّب تاني.');
+  if (limited('claim:' + clientKey(request), 20, 10 * 60 * 1000)) return fail(429, 'محاولات كتير. استنى شوية وجرّب تاني.');
   const studentId = typeof data?.studentId === 'string' ? data.studentId : '';
-  const proof = proofKey(data?.proof);
   const matchId = typeof data?.matchId === 'string' ? data.matchId : '';
-  if (!studentId || proof.length < 4) return fail(400, 'اكتب آخر ٤ حروف أو أرقام من الكود.');
-  const row = await env.DB.prepare('SELECT id, name, code FROM students WHERE id = ?').bind(studentId).first();
+  if (!studentId) return fail(400, 'اختار الحساب الأول.');
+  const row = await env.DB.prepare('SELECT id, name FROM students WHERE id = ?').bind(studentId).first();
   if (!row) return fail(404, 'الحساب مش موجود. حدّث الصفحة وجرّب تاني.');
-  const code = proofKey(row.code);
-  if (!(proof === code || code.endsWith(proof))) {
-    return fail(401, 'الكود مش مطابق. اتأكد من آخر ٤ حروف من كودك وجرّب تاني.');
-  }
   const match = matchId
     ? await env.DB.prepare('SELECT id, typed_name FROM account_matches WHERE id = ?').bind(matchId).first()
     : null;
