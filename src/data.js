@@ -24,7 +24,8 @@
   window.CS104DB = {
     PARTS,
     me: () => api('me').catch(error => { if (error.status === 401) return null; throw error; }),
-    register: name => api('register', { name }),
+    register: (name, force) => api('register', { name, force: force === true }),
+    claimAccount: (studentId, proof, matchId) => api('register/claim', { studentId, proof, matchId }),
     login: code => api('login', { code }),
     logout: () => api('logout', {}),
     deleteAccount: student => api('account/delete', { studentId: student.id, confirm: true }),

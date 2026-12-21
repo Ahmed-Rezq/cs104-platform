@@ -186,20 +186,58 @@ function authHomeView(error) {
   </section>`);
 }
 
-function joinView(error) {
-  return authShell(`<section class="auth-card">
-    <a class="back" href="#/">→ رجوع</a>
-    <div class="auth-head">
-      <h1>حساب جديد</h1>
-      <p>اكتب اسمك زي ما بتحب يظهر، والمنصة هتطلعلك كود تدخل بيه بعد كده.</p>
-    </div>
-    <div class="auth-body">
-      ${error ? `<div class="alert">${esc(error)}</div>` : ''}
-      <form id="join-form" class="stack">
+let joinState = {};
+
+// Keep the account hint short: the first two groups of the code and dots.
+function shortMask(masked) {
+  const parts = String(masked || '').split('-');
+  return parts.length >= 2 ? parts[0] + '-' + parts[1] + '-•••' : 'CS104-•••';
+}
+
+function joinView() {
+  const st = joinState;
+  const matching = st.phase === 'match' || st.phase === 'proof';
+  const head = matching
+    ? `<h1>انت عندك حساب بالفعل</h1>
+      <p>في حساب على المنصة بالاسم ده. لو ده حسابك ادخل عليه على طول بدل ما تعمل حساب جديد.</p>`
+    : `<h1>حساب جديد</h1>
+      <p>اكتب اسمك زي ما بتحب يظهر، والمنصة هتطلعلك كود تدخل بيه بعد كده.</p>`;
+  const list = st.phase === 'match' ? `<div class="rec-results">
+    ${st.matches.map((m, index) => `<label class="rec-row pick-row">
+      <input type="radio" name="pick" value="${esc(m.id)}" ${index === 0 ? 'checked' : ''}>
+      <span class="rec-info">
+        <b>${esc(m.name)}</b>
+        <span class="rec-meta"><bdi dir="ltr">${esc(shortMask(m.maskedCode))}</bdi> · سجّل ${new Date(m.joined).toLocaleDateString('ar-EG', { dateStyle: 'medium', timeZone: 'Africa/Cairo' })}</span>
+      </span>
+    </label>`).join('')}
+  </div>` : '';
+  const chosen = st.phase === 'proof'
+    ? (st.matches.find((m) => m.id === st.chosen) || st.matches[0])
+    : null;
+  const body = st.phase === 'match' ? `<div class="stack">
+      ${list}
+      <button class="btn primary wide" type="button" id="claim-yes">أيوه ده حسابي</button>
+      <button class="btn ghost wide" type="button" id="claim-no">لا، ده مش حسابي — كمّل تسجيل جديد</button>
+    </div>`
+    : st.phase === 'proof' ? `<div class="stack">
+      <div class="rec-row"><span class="rec-info"><b>${esc(chosen.name)}</b><span class="rec-meta"><bdi dir="ltr">${esc(shortMask(chosen.maskedCode))}</bdi></span></span></div>
+      <form id="join-proof" class="stack">
+        <label class="field"><span>آخر ٤ حروف من كودك</span><input name="proof" required maxlength="40" dir="ltr" placeholder="••••" autocomplete="off" spellcheck="false"></label>
+        <p class="hint">عشان نتأكد إنه حسابك: اكتب آخر ٤ حروف أو أرقام من الكود اللي بدأ بـ CS104. لو مش معاك الكود، <a href="#/recover">استعيد حسابك بالاسم</a>.</p>
+        <button class="btn primary wide" type="submit">دخول لحسابي</button>
+        <button class="btn ghost wide" type="button" id="claim-back">رجوع</button>
+      </form>
+    </div>`
+    : `<form id="join-form" class="stack">
         <label class="field"><span>اسمك</span><input name="name" required maxlength="60" autocomplete="name" placeholder="اكتب اسمك"></label>
         <p class="hint">المنصة هتديك كود تحتفظ بيه وتدخل بيه من أي جهاز.</p>
         <button class="btn primary wide" type="submit">اعمل حسابي واستلم الكود</button>
-      </form>
+      </form>`;
+  return authShell(`<section class="auth-card">
+    <a class="back" href="#/">→ رجوع</a>
+    <div class="auth-head">${head}</div>
+    <div class="auth-body">
+      ${body}
       <p class="hint" id="auth-status" role="status"></p>
     </div>
   </section>`);
@@ -735,7 +773,7 @@ function route() {
   if (!s) {
     stopRecoverPoll();
     if (!head || head === '') { app.innerHTML = authHomeView(); bindTheme(); return; }
-    if (head === 'join') { app.innerHTML = joinView(); bindAuthForms(); return; }
+    if (head === 'join') { joinState = {}; app.innerHTML = joinView(); bindAuthForms(); return; }
     if (head === 'login') { app.innerHTML = loginView(); bindAuthForms(); return; }
     if (head === 'recover') { app.innerHTML = recoverView(recoverState); bindRecover(); bindTheme(); return; }
     location.hash = '#/';
@@ -1021,11 +1059,20 @@ function bindCopy(s) {
   });
 }
 
+function rerenderJoin() {
+  document.getElementById('app').innerHTML = joinView();
+  bindAuthForms();
+}
+
 function bindAuthForms() {
   bindTheme();
   const status = document.getElementById('auth-status');
   const join = document.getElementById('join-form');
   const login = document.getElementById('login-form');
+  const claimYes = document.getElementById('claim-yes');
+  const claimNo = document.getElementById('claim-no');
+  const claimBack = document.getElementById('claim-back');
+  const proof = document.getElementById('join-proof');
 
   if (join) join.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -1035,8 +1082,62 @@ function bindAuthForms() {
     button.disabled = true;
     try {
       if (name.length < 2) throw new Error('اكتب اسمك الأول.');
-      currentStudent = await CS104DB.register(name);
+      const result = await CS104DB.register(name);
+      if (result && result.match) {
+        joinState = {
+          phase: 'match',
+          name,
+          matchId: result.matchId,
+          matches: result.matches || [],
+          chosen: (result.matches && result.matches[0] && result.matches[0].id) || '',
+        };
+        rerenderJoin();
+        return;
+      }
+      joinState = {};
+      currentStudent = result;
       location.hash = '#/code';
+    } catch (error) {
+      status.textContent = error instanceof TypeError ? 'تعذّر الاتصال. جرّب تاني.' : error.message;
+    } finally { button.disabled = false; }
+  });
+
+  if (claimYes) claimYes.addEventListener('click', () => {
+    const picked = document.querySelector('input[name="pick"]:checked');
+    joinState = { ...joinState, phase: 'proof', chosen: picked ? picked.value : joinState.chosen };
+    rerenderJoin();
+  });
+
+  if (claimBack) claimBack.addEventListener('click', () => {
+    joinState = { ...joinState, phase: 'match' };
+    rerenderJoin();
+  });
+
+  if (claimNo) claimNo.addEventListener('click', async () => {
+    status.textContent = '';
+    claimNo.disabled = true;
+    try {
+      const result = await CS104DB.register(joinState.name, true);
+      joinState = {};
+      currentStudent = result;
+      location.hash = '#/code';
+    } catch (error) {
+      status.textContent = error instanceof TypeError ? 'تعذّر الاتصال. جرّب تاني.' : error.message;
+      claimNo.disabled = false;
+    }
+  });
+
+  if (proof) proof.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const value = String(new FormData(event.currentTarget).get('proof') || '').trim();
+    status.textContent = '';
+    const button = proof.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      const result = await CS104DB.claimAccount(joinState.chosen, value, joinState.matchId);
+      joinState = {};
+      currentStudent = result;
+      location.hash = '#/course';
     } catch (error) {
       status.textContent = error instanceof TypeError ? 'تعذّر الاتصال. جرّب تاني.' : error.message;
     } finally { button.disabled = false; }

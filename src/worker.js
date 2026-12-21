@@ -70,6 +70,60 @@ function maskCode(code) {
   if (groups.length < 5) return 'CS104-••••••';
   return groups[0] + '-' + groups[1] + '-' + groups.slice(2).map(() => '••••••').join('-');
 }
+// ---------- name matching ----------
+// Two names count as "the same person" after folding the Arabic spelling
+// differences people type, and allowing one or two letters of slip.
+function nameKey(value) {
+  return String(value || '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\u064B-\u0652\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+function editDistance(a, b) {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost);
+    }
+    previous = current;
+  }
+  return previous[b.length];
+}
+function closeName(a, b) {
+  const ka = nameKey(a);
+  const kb = nameKey(b);
+  if (!ka || !kb) return false;
+  if (ka === kb) return true;
+  const ca = ka.replace(/ /g, '');
+  const cb = kb.replace(/ /g, '');
+  if (ca === cb) return true;
+  const wa = ka.split(' ');
+  const wb = kb.split(' ');
+  if (wa.length !== wb.length && Math.min(ca.length, cb.length) >= 3) {
+    const subset = (x, y) => x.every((word) => y.includes(word));
+    if (subset(wa, wb) || subset(wb, wa)) return true;
+  }
+  const distance = editDistance(ca, cb);
+  const shortest = Math.min(ca.length, cb.length);
+  if (shortest >= 8) return distance <= 2;
+  if (shortest >= 6) return distance <= 1;
+  return false;
+}
+function proofKey(value) {
+  return typeof value === 'string' ? value.toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+}
 function nameFrom(value) {
   if (typeof value !== 'string') return null;
   const name = value.trim().normalize('NFC').replace(/\s+/g, ' ');
@@ -216,6 +270,25 @@ function ensureBrowser(request) {
 async function register(env, request, data, previousToken) {
   const name = nameFrom(data?.name);
   if (!name) return fail(400, 'اكتب اسمك من حرفين إلى ٦٠ حرفًا.');
+  if (data?.force !== true) {
+    const { results } = await env.DB.prepare('SELECT id, name, code, joined FROM students ORDER BY joined ASC LIMIT 1000').all();
+    const matches = results.filter((row) => closeName(name, row.name));
+    if (matches.length) {
+      const matchId = crypto.randomUUID();
+      await env.DB.prepare('INSERT INTO account_matches (id, typed_name, student_id, candidate_count, created_at) VALUES (?, ?, ?, ?, ?)')
+        .bind(matchId, name, matches[0].id, matches.length, Date.now()).run();
+      return json({
+        match: true,
+        matchId,
+        matches: matches.map((row) => ({
+          id: row.id,
+          name: row.name,
+          maskedCode: maskCode(row.code),
+          joined: row.joined,
+        })),
+      });
+    }
+  }
   const id = crypto.randomUUID();
   const now = Date.now();
   let code = newCode();
@@ -238,6 +311,34 @@ async function login(env, data, previousToken) {
   const row = await env.DB.prepare('SELECT id FROM students WHERE code_digest = ?').bind(await digest(code)).first();
   if (!row) return fail(401, 'الكود مش مظبوط. انسخه كامل وجرّب تاني.');
   return startSession(env, row.id, previousToken);
+}
+
+async function claimAccount(env, request, data, previousToken) {
+  if (limited('claim:' + clientKey(request), 8, 10 * 60 * 1000)) return fail(429, 'محاولات كتير. استنى شوية وجرّب تاني.');
+  const studentId = typeof data?.studentId === 'string' ? data.studentId : '';
+  const proof = proofKey(data?.proof);
+  const matchId = typeof data?.matchId === 'string' ? data.matchId : '';
+  if (!studentId || proof.length < 4) return fail(400, 'اكتب آخر ٤ حروف أو أرقام من الكود.');
+  const row = await env.DB.prepare('SELECT id, name, code FROM students WHERE id = ?').bind(studentId).first();
+  if (!row) return fail(404, 'الحساب مش موجود. حدّث الصفحة وجرّب تاني.');
+  const code = proofKey(row.code);
+  if (!(proof === code || code.endsWith(proof))) {
+    return fail(401, 'الكود مش مطابق. اتأكد من آخر ٤ حروف من كودك وجرّب تاني.');
+  }
+  const match = matchId
+    ? await env.DB.prepare('SELECT id, typed_name FROM account_matches WHERE id = ?').bind(matchId).first()
+    : null;
+  if (match && !closeName(match.typed_name, row.name)) return fail(400, 'الاسم مش مطابق للحساب. جرّب من الأول.');
+  const browser = ensureBrowser(request);
+  const statements = [
+    env.DB.prepare('INSERT OR IGNORE INTO student_browsers (student_id, browser_digest, seen_at) VALUES (?, ?, ?)')
+      .bind(row.id, await digest(browser.token), Date.now()),
+  ];
+  if (match) {
+    statements.push(env.DB.prepare('UPDATE account_matches SET claimed_at = ?, student_id = ? WHERE id = ? AND claimed_at IS NULL')
+      .bind(Date.now(), row.id, match.id));
+  }
+  return startSession(env, row.id, previousToken, statements, [browser.cookie]);
 }
 
 async function recordVisit(env, request, student) {
@@ -584,7 +685,7 @@ async function eventsFeed(env, url) {
   const limitRaw = Number(url.searchParams.get('limit') || 200);
   const limit = Number.isSafeInteger(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 1000) : 200;
   const lower = Math.max(0, since);
-  const [students, progress, recoveries, chats, suggestions, levels, alerts] = await env.DB.batch([
+  const [students, progress, recoveries, chats, suggestions, levels, alerts, matches] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, joined, last_active, visit_count FROM students'),
     env.DB.prepare('SELECT * FROM progress WHERE COALESCE(updated_at, 0) >= ?').bind(lower),
     env.DB.prepare('SELECT * FROM recoveries WHERE created_at >= ? OR COALESCE(decided_at, 0) >= ?').bind(lower, lower),
@@ -593,6 +694,7 @@ async function eventsFeed(env, url) {
     env.DB.prepare('SELECT * FROM level_messages WHERE created_at >= ? OR COALESCE(approved_at, 0) >= ? OR COALESCE(seen_at, 0) >= ? OR COALESCE(pressed_at, 0) >= ?')
       .bind(lower, lower, lower, lower),
     env.DB.prepare('SELECT * FROM alerts WHERE created_at >= ?').bind(lower),
+    env.DB.prepare('SELECT * FROM account_matches WHERE created_at >= ? OR COALESCE(claimed_at, 0) >= ?').bind(lower, lower),
   ]);
   const names = new Map(students.results.map((row) => [row.id, row.name]));
   const events = [];
@@ -637,6 +739,10 @@ async function eventsFeed(env, url) {
   });
   alerts.results.forEach((row) => {
     push('alert_created', row.created_at, row.student_id, { title: row.title, mode: row.mode || 'gate' }, row.id);
+  });
+  matches.results.forEach((row) => {
+    push('account_match_prompt', row.created_at, null, { typed: row.typed_name, candidates: row.candidate_count }, row.id);
+    if (row.claimed_at) push('account_claimed', row.claimed_at, row.student_id, { typed: row.typed_name }, row.id);
   });
   events.sort((a, b) => a.at - b.at);
   const page = events.slice(0, limit);
@@ -1094,6 +1200,7 @@ async function api(request, env, url) {
   // student routes
   const token = tokenFrom(request, COOKIE_SESSION);
   if (route === 'POST /api/register') return register(env, request, await readBody(request), token);
+  if (route === 'POST /api/register/claim') return claimAccount(env, request, await readBody(request), token);
   if (route === 'POST /api/login') {
     if (limited('login:' + clientKey(request), 20, 10 * 60 * 1000)) return fail(429, 'محاولات كتير. استنى شوية وجرّب تاني.');
     return login(env, await readBody(request), token);

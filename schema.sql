@@ -151,3 +151,12 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   sent_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS chat_by_student ON chat_messages(student_id, created_at);
+
+CREATE TABLE IF NOT EXISTS account_matches (
+  id TEXT PRIMARY KEY NOT NULL,
+  typed_name TEXT NOT NULL,
+  student_id TEXT,
+  candidate_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  claimed_at INTEGER
+);
