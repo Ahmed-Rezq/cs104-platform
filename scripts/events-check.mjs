@@ -1,0 +1,27 @@
+import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+const B='http://localhost:8787';
+const jar={};
+const setC=(r)=>{const l=r.headers.getSetCookie?r.headers.getSetCookie():[];l.forEach(c=>{const kv=c.split(';')[0];const i=kv.indexOf('=');jar[kv.slice(0,i)]=kv.slice(i+1);});};
+async function req(path, body){const res=await fetch(B+path,{method:body===undefined?'GET':'POST',headers:{Origin:B,'Content-Type':'application/json',Cookie:Object.entries(jar).map(([k,v])=>`${k}=${v}`).join('; ')},body:body===undefined?undefined:JSON.stringify(body)});setC(res);let d={};try{d=await res.json();}catch{}return{status:res.status,data:d};}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const server=spawn('node',['test/server.mjs'],{stdio:'ignore'}); await sleep(1500);
+const db=new DatabaseSync('/tmp/cs104-test.db');
+db.prepare("INSERT INTO settings (key,value) VALUES ('events_key','testfeedkey123') ON CONFLICT(key) DO UPDATE SET value='testfeedkey123'").run();
+db.close();
+const code=process.argv[2];
+const login=await req('/api/login',{code});
+const me=(await req('/api/me')).data;
+await req('/api/progress',{part:3, position:120, duration:240, studentId: me.id});
+await req('/api/note',{part:3, studentId: me.id});
+await req('/api/chat',{body:'اختبار فيد الأحداث'});
+const bad=await req('/api/events?key=wrong');
+const good=await req('/api/events?key=testfeedkey123&since=0&limit=50');
+console.log('login', login.status, me.name);
+console.log('wrong key ->', bad.status);
+console.log('events count', good.data.count, 'types', [...new Set(good.data.events.map(e=>e.type))]);
+console.log('sample', JSON.stringify(good.data.events.slice(-3), null, 1).slice(0, 900));
+console.log('nextSince', good.data.nextSince);
+const again=await req(`/api/events?key=testfeedkey123&since=${good.data.nextSince}`);
+console.log('after since ->', again.data.count);
+server.kill(); process.exit(0);

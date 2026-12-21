@@ -266,12 +266,12 @@ const bounded = (value, max) => Number.isFinite(value) ? Math.max(0, Math.min(ma
 function progressUpdate(env, id, part, data) {
   const duration = bounded(data.duration, 21600);
   const position = bounded(data.position, duration || 21600);
-  return env.DB.prepare(`INSERT INTO progress (student_id, part_id, position, duration, completed)
-    VALUES (?, ?, ?, ?, ?)
+  return env.DB.prepare(`INSERT INTO progress (student_id, part_id, position, duration, completed, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(student_id, part_id) DO UPDATE SET
       position = MAX(position, excluded.position), duration = MAX(duration, excluded.duration),
-      completed = MAX(completed, excluded.completed)`)
-    .bind(id, part, position, duration, Number(data.completed === true && duration > 0 && position >= 0.9 * duration));
+      completed = MAX(completed, excluded.completed), updated_at = excluded.updated_at`)
+    .bind(id, part, position, duration, Number(data.completed === true && duration > 0 && position >= 0.9 * duration), Date.now());
 }
 
 // ---------- recovery ----------
@@ -353,6 +353,21 @@ async function recoveryStatus(env, request, url) {
   return json({ status: 'approved', code: student ? student.code : null });
 }
 
+
+
+const RECOVERY_REPLY = 'تم استعادة حسابك ✅ أنا كودي، لو محتاج أي حاجة اكتبلي هنا';
+async function sendRecoveryReply(env, recoveryId) {
+  const row = await env.DB.prepare('SELECT student_id FROM recoveries WHERE id = ?').bind(recoveryId).first();
+  if (!row || !row.student_id) return false;
+  const now = Date.now();
+  const recent = await env.DB.prepare(`SELECT 1 FROM chat_messages WHERE student_id = ? AND from_role = 'admin'
+    AND body = ? AND created_at > ?`).bind(row.student_id, RECOVERY_REPLY, now - 60 * 60 * 1000).first();
+  if (recent) return false;
+  await env.DB.prepare(`INSERT INTO chat_messages (id, student_id, from_role, body, created_at, status, sent_at)
+    VALUES (?, ?, 'admin', ?, ?, 'sent', ?)`)
+    .bind(crypto.randomUUID(), row.student_id, RECOVERY_REPLY, now, now).run();
+  return true;
+}
 
 // ---------- alerts + private chat ----------
 async function pendingAlert(env, studentId) {
@@ -549,6 +564,94 @@ async function markLevel(env, studentId, id, field) {
   return true;
 }
 
+
+// ---------- read-only events feed (monitoring) ----------
+async function eventsKey(env) {
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'events_key'").first();
+  return row ? row.value : null;
+}
+
+function parseSince(raw) {
+  if (!raw) return 0;
+  const text = String(raw).trim();
+  if (/^\d+$/.test(text)) return Number(text);
+  const parsed = Date.parse(text);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+async function eventsFeed(env, url) {
+  const since = parseSince(url.searchParams.get('since'));
+  const limitRaw = Number(url.searchParams.get('limit') || 200);
+  const limit = Number.isSafeInteger(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 1000) : 200;
+  const lower = Math.max(0, since);
+  const [students, progress, recoveries, chats, suggestions, levels, alerts] = await env.DB.batch([
+    env.DB.prepare('SELECT id, name, joined, last_active, visit_count FROM students'),
+    env.DB.prepare('SELECT * FROM progress WHERE COALESCE(updated_at, 0) >= ?').bind(lower),
+    env.DB.prepare('SELECT * FROM recoveries WHERE created_at >= ? OR COALESCE(decided_at, 0) >= ?').bind(lower, lower),
+    env.DB.prepare('SELECT * FROM chat_messages WHERE created_at >= ? OR COALESCE(sent_at, 0) >= ?').bind(lower, lower),
+    env.DB.prepare('SELECT * FROM suggestions WHERE created_at >= ? OR COALESCE(read_at, 0) >= ?').bind(lower, lower),
+    env.DB.prepare('SELECT * FROM level_messages WHERE created_at >= ? OR COALESCE(approved_at, 0) >= ? OR COALESCE(seen_at, 0) >= ? OR COALESCE(pressed_at, 0) >= ?')
+      .bind(lower, lower, lower, lower),
+    env.DB.prepare('SELECT * FROM alerts WHERE created_at >= ?').bind(lower),
+  ]);
+  const names = new Map(students.results.map((row) => [row.id, row.name]));
+  const events = [];
+  const push = (type, at, studentId, data, extraId = '') => {
+    if (!at || at < lower) return;
+    events.push({
+      id: type + ':' + (studentId || 'x') + ':' + at + (extraId ? ':' + extraId : ''),
+      type, at, studentId: studentId || null, student: studentId ? names.get(studentId) || null : null, data,
+    });
+  };
+  students.results.forEach((row) => {
+    if (row.joined >= lower) push('student_registered', row.joined, row.id, { visits: row.visit_count });
+  });
+  progress.results.forEach((row) => {
+    const at = Number(row.updated_at || 0);
+    if (!at || at < lower) return;
+    push('progress', at, row.student_id, {
+      part: row.part_id, position: row.position, duration: row.duration,
+      completed: Boolean(row.completed), noteOpens: row.note_opens,
+    }, 'p' + row.part_id);
+  });
+  recoveries.results.forEach((row) => {
+    push('recovery_requested', row.created_at, row.student_id, { status: row.status }, row.id);
+    if (row.decided_at) push('recovery_decided', row.decided_at, row.student_id, { status: row.status }, row.id);
+  });
+  chats.results.forEach((row) => {
+    if (row.from_role === 'student') push('chat_from_student', row.created_at, row.student_id, { body: row.body }, row.id);
+    else {
+      push('chat_draft', row.created_at, row.student_id, { status: row.status, body: row.body }, row.id);
+      if (row.sent_at) push('chat_sent', row.sent_at, row.student_id, { body: row.body }, row.id);
+    }
+  });
+  suggestions.results.forEach((row) => {
+    push('suggestion', row.created_at, row.student_id, { additions: row.additions, subject: row.subject }, row.id);
+    if (row.read_at) push('suggestion_read', row.read_at, row.student_id, {}, row.id);
+  });
+  levels.results.forEach((row) => {
+    push('level_message', row.created_at, row.student_id, { trigger: row.trigger_key, status: row.status, title: row.title }, row.id);
+    if (row.approved_at) push('level_approved', row.approved_at, row.student_id, { title: row.title }, row.id);
+    if (row.seen_at) push('level_seen', row.seen_at, row.student_id, { title: row.title }, row.id);
+    if (row.pressed_at) push('level_pressed', row.pressed_at, row.student_id, { title: row.title }, row.id);
+  });
+  alerts.results.forEach((row) => {
+    push('alert_created', row.created_at, row.student_id, { title: row.title, mode: row.mode || 'gate' }, row.id);
+  });
+  events.sort((a, b) => a.at - b.at);
+  const page = events.slice(0, limit);
+  const last = page.length ? page[page.length - 1].at + 1 : lower;
+  return json({
+    ok: true,
+    since: lower,
+    now: Date.now(),
+    count: page.length,
+    hasMore: events.length > page.length,
+    nextSince: last,
+    events: page,
+  });
+}
+
 // ---------- admin ----------
 async function setupKeyValue(env) {
   const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'setup_key'").first();
@@ -678,6 +781,14 @@ async function api(request, env, url) {
     return fail(403, 'افتح المنصة من رابطها الأصلي.');
   }
 
+  if (pathname === '/api/events' || pathname === '/events.json') {
+    const expected = await eventsKey(env);
+    const given = request.headers.get('X-Events-Key') || url.searchParams.get('key') || '';
+    if (!expected || given !== expected) return fail(401, 'مفتاح المتابعة مش صح.');
+    if (limited('events:' + clientKey(request), 120, 60 * 1000)) return fail(429, 'حاول تاني بعد شوية.');
+    return eventsFeed(env, url);
+  }
+
   if (pathname.startsWith('/api/admin/')) {
     if (route === 'GET /api/admin/state') {
       const configured = await adminConfigured(env);
@@ -778,9 +889,11 @@ async function api(request, env, url) {
     if (route === 'POST /api/admin/recovery') {
       const data = await readBody(request);
       const status = data?.action === 'approve' ? 'approved' : 'rejected';
+      const id = String(data?.id || '');
       await env.DB.prepare('UPDATE recoveries SET status = ?, decided_at = ? WHERE id = ?')
-        .bind(status, Date.now(), String(data?.id || '')).run();
-      return json({ status });
+        .bind(status, Date.now(), id).run();
+      const replied = status === 'approved' ? await sendRecoveryReply(env, id) : false;
+      return json({ status, replied });
     }
     if (route === 'POST /api/admin/passcode') {
       if (limited('pass:' + clientKey(request), 10, 60 * 60 * 1000)) return fail(429, 'حاول تاني بعد شوية.');
@@ -1105,8 +1218,8 @@ async function api(request, env, url) {
     const part = data.part;
     if (!Number.isInteger(part) || part < 1 || part > PARTS) return fail(400, 'الجزء غير صالح.');
     const change = pathname.endsWith('/note')
-      ? env.DB.prepare(`INSERT INTO progress (student_id, part_id, note_opens) VALUES (?, ?, 1)
-          ON CONFLICT(student_id, part_id) DO UPDATE SET note_opens = note_opens + 1`).bind(student.id, part)
+      ? env.DB.prepare(`INSERT INTO progress (student_id, part_id, note_opens, updated_at) VALUES (?, ?, 1, ?)
+          ON CONFLICT(student_id, part_id) DO UPDATE SET note_opens = note_opens + 1, updated_at = excluded.updated_at`).bind(student.id, part, Date.now())
       : progressUpdate(env, student.id, part, data);
     await env.DB.batch([
       change,

@@ -40,7 +40,8 @@ function partPercent(s, p) {
 }
 function overallOf(s) {
   const done = PARTS.filter((p) => progressOf(s, p.id).completed).length;
-  return { done, total: PARTS.length, percent: PARTS.length ? (done / PARTS.length) * 100 : 0 };
+  const percent = PARTS.length ? PARTS.reduce((sum, p) => sum + partPercent(s, p), 0) / PARTS.length : 0;
+  return { done, total: PARTS.length, percent };
 }
 
 // ---------- shell ----------

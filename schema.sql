@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS progress (
   duration INTEGER NOT NULL DEFAULT 0,
   completed INTEGER NOT NULL DEFAULT 0,
   note_opens INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (student_id, part_id)
 );
 
