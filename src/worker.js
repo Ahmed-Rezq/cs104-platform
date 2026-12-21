@@ -485,9 +485,23 @@ async function levelSnapshot(env, studentId) {
   };
 }
 
+async function levelExcluded(env) {
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'level:exclude'").first();
+  let list = ['أحمد رزق'];
+  if (row) {
+    try {
+      const saved = JSON.parse(row.value);
+      if (Array.isArray(saved)) list = saved;
+    } catch {}
+  }
+  return list;
+}
+
 async function ensureLevelDrafts(env, student) {
-  const presets = await levelPresets(env);
   const norm = (value) => String(value || '').trim().toLowerCase();
+  const excluded = await levelExcluded(env);
+  if (excluded.some(name => norm(name) === norm(student.name))) return;
+  const presets = await levelPresets(env);
   const preset = presets.find(item => norm(item.match) === norm(student.name));
   if (preset) {
     const made = await env.DB.prepare("SELECT 1 FROM level_messages WHERE student_id = ? AND trigger_key = 'preset'").bind(student.id).first();

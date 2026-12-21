@@ -666,3 +666,5 @@ img { max-width: 100%; }
 .level-table .lv-none { color: var(--muted); }
 .level-table .lv-seen { color: #9A7B00; }
 .level-table .lv-done { color: #12855A; font-weight: 700; }
+
+.build-stamp { position: fixed; inset-inline-start: 10px; bottom: 8px; font-size: .62rem; color: var(--muted); opacity: .55; pointer-events: none; z-index: 5; }
