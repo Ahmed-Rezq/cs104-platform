@@ -198,7 +198,7 @@ function levelsPanel(data) {
   if (!data) return '';
   const when = (t) => (t ? fmtWhen(t) : '—');
   const triggerLabel = {
-    welcome: 'أول زيارة', first_video: 'أول فيديو', first_notes: 'أول مذكرة',
+    preset: 'رسالة خاصة', welcome: 'أول زيارة', first_video: 'أول فيديو', first_notes: 'أول مذكرة',
     p25: '٢٥٪', p50: '٥٠٪', p75: '٧٥٪', p100: '١٠٠٪',
   };
   const drafts = data.messages.filter((m) => m.status !== 'approved');

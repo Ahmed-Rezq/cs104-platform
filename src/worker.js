@@ -449,6 +449,17 @@ async function levelTemplates(env) {
 
 const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 const arabicNumber = (value) => String(value).replace(/[0-9]/g, (d) => AR_DIGITS[Number(d)]);
+async function levelPresets(env) {
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'level:presets'").first();
+  if (!row) return [];
+  try {
+    const list = JSON.parse(row.value);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
 function renderTemplate(text, name, percent) {
   return String(text || '')
     .replaceAll('{الاسم}', name || '')
@@ -475,6 +486,19 @@ async function levelSnapshot(env, studentId) {
 }
 
 async function ensureLevelDrafts(env, student) {
+  const presets = await levelPresets(env);
+  const norm = (value) => String(value || '').trim().toLowerCase();
+  const preset = presets.find(item => norm(item.match) === norm(student.name));
+  if (preset) {
+    const made = await env.DB.prepare("SELECT 1 FROM level_messages WHERE student_id = ? AND trigger_key = 'preset'").bind(student.id).first();
+    if (!made) {
+      await env.DB.prepare(`INSERT OR IGNORE INTO level_messages
+        (id, student_id, trigger_key, band, title, body, button_label, status, created_at)
+        VALUES (?, ?, 'preset', 'custom', ?, ?, ?, 'draft', ?)`)
+        .bind(crypto.randomUUID(), student.id, preset.title || 'رسالة ليك', preset.body, preset.buttonLabel || 'تمام', Date.now()).run();
+    }
+    return;
+  }
   const snap = await levelSnapshot(env, student.id);
   const { results: existing } = await env.DB.prepare('SELECT trigger_key FROM level_messages WHERE student_id = ?').bind(student.id).all();
   const have = new Set(existing.map(row => row.trigger_key));

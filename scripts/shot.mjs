@@ -33,7 +33,7 @@ const studentCookie = jar.cs104_session;
 const adminCookie = jar.cs104_admin;
 const levels = (await req('/api/admin/levels')).data;
 const mine = levels.messages.filter((m) => m.studentId === levels.students.find((x) => x.name === studentLogin.data?.name)?.id);
-for (const m of mine) await req('/api/admin/level/approve', { id: m.id });
+if (!process.env.NO_APPROVE) { for (const m of mine) await req('/api/admin/level/approve', { id: m.id }); }
 console.log('approved', mine.length, 'of', levels.messages.length, 'for', studentLogin.data?.name);
 
 // ---------- 2. chrome ----------
@@ -62,8 +62,10 @@ async function shot(url, { cookie, width = 1280, height = 1000, dark = false, af
   console.log('saved', out);
 }
 const who = process.argv[3] || 'student';
-await shot(`${B}/#/level`, { cookie: { cs104_session: studentCookie }, width: 430, height: 900, out: `/downloads/lvl-${who}-day.png` });
-await shot(`${B}/#/level`, { cookie: { cs104_session: studentCookie }, width: 430, height: 900, dark: true, out: `/downloads/lvl-${who}-night.png` });
+if (!process.env.ADMIN_ONLY) {
+  await shot(`${B}/#/level`, { cookie: { cs104_session: studentCookie }, width: 430, height: 900, out: `/downloads/lvl-${who}-day.png` });
+  await shot(`${B}/#/level`, { cookie: { cs104_session: studentCookie }, width: 430, height: 900, dark: true, out: `/downloads/lvl-${who}-night.png` });
+}
 await shot(`${B}/admin.html`, { cookie: { cs104_admin: adminCookie }, width: 1280, height: 1200, after: "document.documentElement.dataset.theme='light';localStorage.setItem('cs104-theme','light');document.querySelector('[data-tab=levels]').click()", out: `/downloads/lvl-admin-levels.png`, full: false, height: 1250 });
 
 ws.close(); chrome.kill(); server.kill();
