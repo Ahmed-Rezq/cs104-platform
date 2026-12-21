@@ -103,3 +103,33 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY NOT NULL,
   value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS alerts (
+  id TEXT PRIMARY KEY NOT NULL,
+  student_id TEXT,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  button_label TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS alerts_by_time ON alerts(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS alert_states (
+  alert_id TEXT NOT NULL,
+  student_id TEXT NOT NULL,
+  seen_at INTEGER,
+  pressed_at INTEGER,
+  PRIMARY KEY (alert_id, student_id)
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id TEXT PRIMARY KEY NOT NULL,
+  student_id TEXT NOT NULL,
+  from_role TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  read_at INTEGER,
+  status TEXT NOT NULL DEFAULT 'draft',
+  sent_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS chat_by_student ON chat_messages(student_id, created_at);

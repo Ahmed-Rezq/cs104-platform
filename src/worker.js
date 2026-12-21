@@ -158,11 +158,20 @@ async function profile(env, row) {
   const [progress, unread, reminder] = await Promise.all([
     progressRows(env, row.id), unreadCount(env, row.id), openReminder(env, row.id),
   ]);
+  const [pending, chatUnread, pendingCount] = await Promise.all([
+    pendingAlert(env, row.id), unreadChat(env, row.id),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM alerts AS a
+      LEFT JOIN alert_states AS st ON st.alert_id = a.id AND st.student_id = ?
+      WHERE (a.student_id IS NULL OR a.student_id = ?) AND st.pressed_at IS NULL`).bind(row.id, row.id).first(),
+  ]);
   return {
     ...profileData(row, progress),
     code: row.code,
     unreadMessages: unread,
     startReminder: reminder,
+    pendingAlert: pending ? { id: pending.id, title: pending.title, body: pending.body, buttonLabel: pending.button_label } : null,
+    pendingAlerts: pendingCount ? pendingCount.n : 0,
+    unreadChat: chatUnread,
   };
 }
 
@@ -341,6 +350,47 @@ async function recoveryStatus(env, request, url) {
   return json({ status: 'approved', code: student ? student.code : null });
 }
 
+
+// ---------- alerts + private chat ----------
+async function pendingAlert(env, studentId) {
+  const row = await env.DB.prepare(`SELECT a.* FROM alerts AS a
+    LEFT JOIN alert_states AS st ON st.alert_id = a.id AND st.student_id = ?
+    WHERE (a.student_id IS NULL OR a.student_id = ?) AND st.pressed_at IS NULL
+    ORDER BY a.created_at ASC LIMIT 1`).bind(studentId, studentId).first();
+  return row || null;
+}
+
+async function alertsFor(env, studentId) {
+  const { results } = await env.DB.prepare(`SELECT a.*, st.seen_at, st.pressed_at FROM alerts AS a
+    LEFT JOIN alert_states AS st ON st.alert_id = a.id AND st.student_id = ?
+    WHERE (a.student_id IS NULL OR a.student_id = ?)
+    ORDER BY a.created_at DESC LIMIT 100`).bind(studentId, studentId).all();
+  return results;
+}
+
+async function markAlert(env, studentId, alertId, field) {
+  const alert = await env.DB.prepare('SELECT * FROM alerts WHERE id = ?').bind(alertId).first();
+  if (!alert || (alert.student_id && alert.student_id !== studentId)) return false;
+  await env.DB.prepare(`INSERT INTO alert_states (alert_id, student_id, ${field}) VALUES (?, ?, ?)
+    ON CONFLICT(alert_id, student_id) DO UPDATE SET ${field} = COALESCE(alert_states.${field}, excluded.${field})`)
+    .bind(alertId, studentId, Date.now()).run();
+  return true;
+}
+
+async function unreadChat(env, studentId) {
+  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE student_id = ? AND from_role = 'admin' AND status = 'sent' AND read_at IS NULL")
+    .bind(studentId).first();
+  return row ? row.n : 0;
+}
+
+async function chatThread(env, studentId, { includeDrafts = false } = {}) {
+  const sql = includeDrafts
+    ? 'SELECT * FROM chat_messages WHERE student_id = ? ORDER BY created_at ASC'
+    : "SELECT * FROM chat_messages WHERE student_id = ? AND (from_role = 'student' OR status = 'sent') ORDER BY created_at ASC";
+  const { results } = await env.DB.prepare(sql).bind(studentId).all();
+  return results;
+}
+
 // ---------- admin ----------
 async function setupKeyValue(env) {
   const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'setup_key'").first();
@@ -394,6 +444,13 @@ async function report(env, url) {
     list.push({ stage: row.stage, sentAt: row.sent_at, pressedAt: row.pressed_at });
     remindersBy.set(row.student_id, list);
   });
+  const chatUnreadBy = new Map();
+  if (ids.length) {
+    const { results: chatRows } = await env.DB.prepare(`SELECT student_id, COUNT(*) AS n FROM chat_messages
+      WHERE from_role = 'student' AND read_at IS NULL AND student_id IN (${ids.map(() => '?').join(',')}) GROUP BY student_id`)
+      .bind(...ids).all();
+    chatRows.forEach((row) => chatUnreadBy.set(row.student_id, row.n));
+  }
   const messagesBy = new Map();
   messageRows.results.forEach(row => {
     const list = messagesBy.get(row.student_id) || [];
@@ -405,6 +462,7 @@ async function report(env, url) {
     code: row.code,
     reminders: remindersBy.get(row.id) || [],
     messages: messagesBy.get(row.id) || [],
+    chatUnread: chatUnreadBy.get(row.id) || 0,
   }));
   return json({
     students,
@@ -445,6 +503,9 @@ async function deleteStudent(env, data) {
     env.DB.prepare('DELETE FROM suggestions WHERE student_id = ?').bind(id),
     env.DB.prepare('DELETE FROM recoveries WHERE student_id = ?').bind(id),
     env.DB.prepare('DELETE FROM reminders WHERE student_id = ?').bind(id),
+    env.DB.prepare('DELETE FROM chat_messages WHERE student_id = ?').bind(id),
+    env.DB.prepare('DELETE FROM alert_states WHERE student_id = ?').bind(id),
+    env.DB.prepare('DELETE FROM alerts WHERE student_id = ?').bind(id),
     env.DB.prepare('DELETE FROM students WHERE id = ?').bind(id),
   ]);
   return json({ deleted: true, name: row.name });
@@ -573,6 +634,122 @@ async function api(request, env, url) {
       await env.DB.prepare('UPDATE admin SET pass_digest = ?').bind(await makePasscode(next)).run();
       return json({ ok: true });
     }
+    if (route === 'POST /api/admin/alert') {
+      const data = await readBody(request);
+      const title = textFrom(data?.title, 140);
+      const body = textFrom(data?.body, 1500);
+      const label = textFrom(data?.buttonLabel, 60);
+      const target = data?.studentId ? String(data.studentId) : null;
+      if (!title || !body || !label) return fail(400, 'اكتب العنوان والنص ونص الزرار.');
+      if (target && !(await studentById(env, target))) return fail(404, 'الطالب مش موجود.');
+      const id = crypto.randomUUID();
+      await env.DB.prepare('INSERT INTO alerts (id, student_id, title, body, button_label, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(id, target, title, body, label, Date.now()).run();
+      return json({ id });
+    }
+    if (route === 'GET /api/admin/alerts') {
+      const [{ results: alerts }, { results: students }, { results: states }] = await env.DB.batch([
+        env.DB.prepare('SELECT * FROM alerts ORDER BY created_at DESC LIMIT 50'),
+        env.DB.prepare('SELECT id, name FROM students'),
+        env.DB.prepare('SELECT * FROM alert_states'),
+      ]);
+      const names = new Map(students.map((row) => [row.id, row.name]));
+      const stateBy = new Map();
+      states.forEach((row) => {
+        const key = row.alert_id;
+        if (!stateBy.has(key)) stateBy.set(key, new Map());
+        stateBy.get(key).set(row.student_id, row);
+      });
+      return json({ alerts: alerts.map((a) => {
+        const targets = a.student_id ? [a.student_id] : students.map((row) => row.id);
+        return {
+          id: a.id, title: a.title, body: a.body, buttonLabel: a.button_label,
+          createdAt: a.created_at, forAll: !a.student_id,
+          students: targets.map((id) => {
+            const state = stateBy.get(a.id)?.get(id);
+            return { id, name: names.get(id) || '—', seenAt: state?.seen_at || null, pressedAt: state?.pressed_at || null };
+          }),
+        };
+      }) });
+    }
+    if (route === 'POST /api/admin/alert/delete') {
+      const data = await readBody(request);
+      const id = String(data?.id || '');
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM alert_states WHERE alert_id = ?').bind(id),
+        env.DB.prepare('DELETE FROM alerts WHERE id = ?').bind(id),
+      ]);
+      return json({ deleted: true });
+    }
+    if (route === 'GET /api/admin/chats') {
+      const [{ results: students }, { results: messages }] = await env.DB.batch([
+        env.DB.prepare('SELECT id, name FROM students'),
+        env.DB.prepare('SELECT * FROM chat_messages ORDER BY created_at ASC'),
+      ]);
+      const names = new Map(students.map((row) => [row.id, row.name]));
+      const by = new Map();
+      messages.forEach((m) => {
+        const item = by.get(m.student_id) || { studentId: m.student_id, name: names.get(m.student_id) || '—', last: '', lastAt: 0, unread: 0, count: 0, drafts: 0 };
+        item.last = m.body;
+        item.lastAt = m.created_at;
+        item.count += 1;
+        if (m.from_role === 'student' && !m.read_at) item.unread += 1;
+        if (m.from_role === 'admin' && m.status === 'draft') item.drafts = (item.drafts || 0) + 1;
+        by.set(m.student_id, item);
+      });
+      return json({ chats: [...by.values()].sort((a, b) => b.lastAt - a.lastAt) });
+    }
+    if (route === 'GET /api/admin/chat') {
+      const id = url.searchParams.get('studentId') || '';
+      const row = await studentById(env, id);
+      if (!row) return fail(404, 'الطالب مش موجود.');
+      const messages = await chatThread(env, id, { includeDrafts: true });
+      await env.DB.prepare("UPDATE chat_messages SET read_at = COALESCE(read_at, ?) WHERE student_id = ? AND from_role = 'student' AND read_at IS NULL")
+        .bind(Date.now(), id).run();
+      return json({ student: { id: row.id, name: row.name }, messages: messages.map((m) => ({
+        id: m.id, from: m.from_role, body: m.body, createdAt: m.created_at,
+        status: m.status, sentAt: m.sent_at,
+      })) });
+    }
+    if (route === 'POST /api/admin/chat') {
+      const data = await readBody(request);
+      const id = String(data?.studentId || '');
+      const body = textFrom(data?.body, 1000);
+      const row = await studentById(env, id);
+      if (!row) return fail(404, 'الطالب مش موجود.');
+      if (!body) return fail(400, 'اكتب الرد الأول.');
+      const messageId = crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO chat_messages (id, student_id, from_role, body, created_at, status) VALUES (?, ?, 'admin', ?, ?, 'draft')")
+        .bind(messageId, id, body, Date.now()).run();
+      return json({ id: messageId, status: 'draft' });
+    }
+    if (route === 'GET /api/admin/drafts') {
+      const { results } = await env.DB.prepare(`SELECT m.id, m.body, m.created_at, s.id AS student_id, s.name
+        FROM chat_messages m JOIN students s ON s.id = m.student_id WHERE m.status = 'draft' ORDER BY m.created_at`).all();
+      return json({ drafts: results.map((r) => ({
+        id: r.id, body: r.body, createdAt: r.created_at, studentId: r.student_id, studentName: r.name,
+      })) });
+    }
+    if (route === 'POST /api/admin/chat/approve-all') {
+      const now = Date.now();
+      const res = await env.DB.prepare("UPDATE chat_messages SET status = 'sent', sent_at = ? WHERE status = 'draft'").bind(now).run();
+      return json({ ok: true, sent: res?.meta?.changes ?? 0, sentAt: now });
+    }
+    if (route === 'POST /api/admin/chat/approve') {
+      const data = await readBody(request);
+      const id = String(data?.id || '');
+      const row = await env.DB.prepare("SELECT * FROM chat_messages WHERE id = ? AND from_role = 'admin'").bind(id).first();
+      if (!row) return fail(404, 'المسودة مش موجودة.');
+      if (row.status === 'sent') return fail(409, 'الرسالة اتبعتت خلاص.');
+      await env.DB.prepare("UPDATE chat_messages SET status = 'sent', sent_at = ? WHERE id = ?").bind(Date.now(), id).run();
+      return json({ ok: true, sentAt: Date.now() });
+    }
+    if (route === 'POST /api/admin/chat/delete') {
+      const data = await readBody(request);
+      const id = String(data?.id || '');
+      await env.DB.prepare("DELETE FROM chat_messages WHERE id = ? AND from_role = 'admin' AND status = 'draft'").bind(id).run();
+      return json({ deleted: true });
+    }
     if (route === 'POST /api/admin/start-reminders') return sendStartReminders(env);
     return fail(404, 'الطلب غير متاح.');
   }
@@ -646,6 +823,41 @@ async function api(request, env, url) {
     await env.DB.prepare('UPDATE reminders SET pressed_at = ? WHERE student_id = ? AND stage = ? AND pressed_at IS NULL')
       .bind(Date.now(), student.id, stage).run();
     return json({ reminder: await openReminder(env, student.id) });
+  }
+  if (route === 'GET /api/alerts') {
+    const list = await alertsFor(env, student.id);
+    return json({ alerts: list.map((a) => ({
+      id: a.id, title: a.title, body: a.body, buttonLabel: a.button_label,
+      createdAt: a.created_at, seenAt: a.seen_at, pressedAt: a.pressed_at,
+    })) });
+  }
+  if (route === 'POST /api/alerts/seen') {
+    const data = await readBody(request);
+    const ok = await markAlert(env, student.id, String(data?.id || ''), 'seen_at');
+    return ok ? json({ ok: true }) : fail(404, 'التنبيه مش موجود.');
+  }
+  if (route === 'POST /api/alerts/press') {
+    const data = await readBody(request);
+    const id = String(data?.id || '');
+    const ok = await markAlert(env, student.id, id, 'pressed_at');
+    if (!ok) return fail(404, 'التنبيه مش موجود.');
+    const next = await pendingAlert(env, student.id);
+    return json({ ok: true, next: next ? { id: next.id, title: next.title, body: next.body, buttonLabel: next.button_label } : null });
+  }
+  if (route === 'GET /api/chat') {
+    const messages = await chatThread(env, student.id);
+    await env.DB.prepare("UPDATE chat_messages SET read_at = COALESCE(read_at, ?) WHERE student_id = ? AND from_role = 'admin' AND status = 'sent' AND read_at IS NULL")
+      .bind(Date.now(), student.id).run();
+    return json({ messages: messages.map((m) => ({ id: m.id, from: m.from_role, body: m.body, createdAt: m.created_at, sentAt: m.sent_at })) });
+  }
+  if (route === 'POST /api/chat') {
+    const data = await readBody(request);
+    const body = textFrom(data?.body, 1000);
+    if (!body) return fail(400, 'اكتب رسالتك الأول.');
+    const id = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO chat_messages (id, student_id, from_role, body, created_at) VALUES (?, ?, 'student', ?, ?)")
+      .bind(id, student.id, body, Date.now()).run();
+    return json({ id });
   }
   if (route === 'POST /api/progress' || route === 'POST /api/note') {
     const data = await readBody(request);

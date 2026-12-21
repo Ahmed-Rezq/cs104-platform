@@ -152,6 +152,91 @@ function recoveriesPanel(list) {
   </section>`;
 }
 
+function alertsPanel(list, students) {
+  const options = students.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+  return `<section class="panel-card">
+    <div class="panel-head"><h2>تنبيه جديد</h2><span class="hint">بيظهر للطالب في صفحة كاملة لازم يدوس زرارها</span></div>
+    <form class="msg-form" id="alert-form">
+      <div class="row2">
+        <select name="studentId"><option value="">كل الطلاب</option>${options}</select>
+        <input name="title" maxlength="140" required placeholder="عنوان التنبيه">
+      </div>
+      <textarea name="body" rows="3" maxlength="1500" required placeholder="نص التنبيه..."></textarea>
+      <div class="row2">
+        <input name="buttonLabel" maxlength="60" required placeholder="نص الزرار (إنت اللي تكتبه)">
+        <div class="row-btns"><button class="btn primary" type="submit">ابعت التنبيه</button><span class="hint" id="alert-status" role="status"></span></div>
+      </div>
+    </form>
+  </section>
+  <section class="panel-card">
+    <div class="panel-head"><h2>التنبيهات (${list.length})</h2><span class="hint">مين شاف ومين داس</span></div>
+    ${list.length ? list.map((item) => `<div class="rec-req">
+      <h3>${esc(item.title)} ${item.forAll ? '<span class="read-flag">لكل الطلاب</span>' : ''}</h3>
+      <p>${esc(item.body).replace(/\n/g, '<br>')}</p>
+      <div class="sugg-meta"><span>الزرار: «${esc(item.buttonLabel)}»</span><span>${esc(fmtWhen(item.createdAt))}</span>
+      <button class="mini-btn danger" type="button" data-del-alert="${esc(item.id)}">امسح التنبيه</button></div>
+      <div class="alert-states">
+        ${item.students.map((s) => `<div class="alert-state">
+          <b>${esc(s.name)}</b>
+          <span class="${s.seenAt ? 'ok' : ''}">شاف: ${s.seenAt ? esc(fmtWhen(s.seenAt)) : 'لسه'}</span>
+          <span class="${s.pressedAt ? 'ok' : ''}">داس: ${s.pressedAt ? esc(fmtWhen(s.pressedAt)) : 'لسه'}</span>
+        </div>`).join('')}
+      </div>
+    </div>`).join('') : '<p class="empty-line">مفيش تنبيهات لسه.</p>'}
+  </section>`;
+}
+
+function chatsPanel(list) {
+  return `<section class="panel-card">
+    <div class="panel-head"><h2>المحادثات (${list.length})</h2><span class="hint">محادثة خاصة لكل طالب</span></div>
+    ${list.length ? list.map((c) => `<div class="rec-req">
+      <h3>${esc(c.name)} ${c.unread ? `<span class="read-flag">${c.unread} جديد</span>` : ''} ${c.drafts ? `<span class="read-flag draft">${c.drafts} مسودة مستنية موافقتك</span>` : ''}</h3>
+      <p>${esc(c.last).slice(0, 140)}</p>
+      <div class="sugg-meta"><span>${esc(fmtWhen(c.lastAt))}</span>
+      <button class="mini-btn" type="button" data-chat="${esc(c.studentId)}">افتح المحادثة</button></div>
+    </div>`).join('') : '<p class="empty-line">مفيش محادثات لسه.</p>'}
+  </section>`;
+}
+
+function draftsPanel(list) {
+  return `<section class="panel-card">
+    <div class="panel-head"><h2>مسودات مستنية موافقة (${list.length})</h2><span class="hint">مفيش رسالة بتوصل للطالب غير لما تعتمدها</span></div>
+    ${list.length ? `<button class="btn primary" type="button" id="approve-all-drafts">اعتماد وإرسال للكل (${list.length})</button>
+    <p id="drafts-result" role="status"></p>` : '<p class="empty-line">مفيش مسودات مستنية. كل حاجة اتبعتت.</p>'}
+    ${list.map((d) => `<div class="rec-req draft-item">
+      <h3>${esc(d.studentName)}</h3>
+      <p style="white-space:pre-wrap">${esc(d.body)}</p>
+      <div class="sugg-meta"><span>${esc(fmtWhen(d.createdAt))}</span>
+      <span class="row-btns">
+        <button class="mini-btn" type="button" data-approve="${esc(d.id)}">اعتماد وإرسال</button>
+        <button class="mini-btn danger" type="button" data-drop="${esc(d.id)}">امسح المسودة</button>
+      </span></div>
+    </div>`).join('')}
+  </section>`;
+}
+
+function chatThreadPanel(data) {
+  return `<section class="panel-card">
+    <button class="btn ghost" type="button" id="back-chats">→ كل المحادثات</button>
+    <div class="detail-top" style="margin-top:12px"><h2>${esc(data.student.name)}</h2></div>
+    <div class="chat-box admin-chat">
+      ${data.messages.length ? data.messages.map((m) => {
+        const isDraft = m.from === 'admin' && m.status === 'draft';
+        return `<div class="chat-msg ${m.from === 'admin' ? 'from-admin' : 'from-student'} ${isDraft ? 'draft' : ''}">
+          <p>${esc(m.body).replace(/\n/g, '<br>')}</p>
+          <span>${m.from === 'admin' ? (isDraft ? 'مسودة — الطالب مش شايفها' : 'اتبعتت للمنصة · ' + esc(fmtWhen(m.sentAt || m.createdAt))) : 'الطالب · ' + esc(fmtWhen(m.createdAt))}</span>
+          ${isDraft ? `<div class="row-btns"><button class="mini-btn" type="button" data-approve="${esc(m.id)}">اعتماد وإرسال</button>
+            <button class="mini-btn danger" type="button" data-drop="${esc(m.id)}">امسح المسودة</button></div>` : ''}
+        </div>`;
+      }).join('') : '<p class="hint">مفيش رسايل لسه.</p>'}
+    </div>
+    <form class="msg-form" id="reply-form" data-student="${esc(data.student.id)}">
+      <textarea name="body" rows="2" maxlength="1000" required placeholder="اكتب ردك... (هيتحفظ مسودة لحد ما تعتمده)"></textarea>
+      <div class="row-btns"><button class="btn primary" type="submit">احفظ كمسودة</button><span class="hint" id="reply-status" role="status"></span></div>
+    </form>
+  </section>`;
+}
+
 function detailPanel(st) {
   const s = summary(st);
   const messages = (st.messages || []).slice().sort((a, b) => b.created_at - a.created_at);
@@ -303,8 +388,8 @@ async function render(id) {
 
   app.innerHTML = '<p class="empty-line" role="status">بيتحمّل…</p>';
   try {
-    const [{ students, visits, hasNext, suggestions }, { recoveries }] = await Promise.all([
-      CS104DB.report(page), CS104DB.recoveries(),
+    const [{ students, visits, hasNext, suggestions }, { recoveries }, { alerts: alertsList }, { chats }, { drafts }] = await Promise.all([
+      CS104DB.report(page), CS104DB.recoveries(), CS104DB.alertsAdmin(), CS104DB.chatsAdmin(), CS104DB.draftsAdmin(),
     ]);
     if (active !== generation) return;
     const pendingRecoveries = recoveries.filter((r) => r.status === 'pending').length;
@@ -312,6 +397,9 @@ async function render(id) {
       <div class="admin-tabs">
         <button class="admin-tab ${tab === 'students' ? 'on' : ''}" type="button" data-tab="students">الطلاب</button>
         <button class="admin-tab ${tab === 'suggestions' ? 'on' : ''}" type="button" data-tab="suggestions">الاقتراحات (${suggestions.length})</button>
+        <button class="admin-tab ${tab === 'alerts' ? 'on' : ''}" type="button" data-tab="alerts">التنبيهات</button>
+        <button class="admin-tab ${tab === 'chats' ? 'on' : ''}" type="button" data-tab="chats">المحادثات</button>
+        <button class="admin-tab ${tab === 'drafts' ? 'on' : ''}" type="button" data-tab="drafts">مسودات مستنية موافقة${drafts.length ? ` (${drafts.length})` : ''}</button>
         <button class="admin-tab ${tab === 'recoveries' ? 'on' : ''}" type="button" data-tab="recoveries">استعادة الحساب${pendingRecoveries ? ` (${pendingRecoveries})` : ''}</button>
       </div>
       <section class="panel-card"><div class="panel-head"><h2>تذكير البدء</h2></div>
@@ -320,6 +408,9 @@ async function render(id) {
         <p id="reminder-result" role="status"></p></section>
       ${tab === 'students' ? visitsPanel(visits) + studentsPanel(students) + passcodePanel() : ''}
       ${tab === 'suggestions' ? suggestionsPanel(suggestions) : ''}
+      ${tab === 'alerts' ? alertsPanel(alertsList, students) : ''}
+      ${tab === 'chats' ? chatsPanel(chats) : ''}
+      ${tab === 'drafts' ? draftsPanel(drafts) : ''}
       ${tab === 'recoveries' ? recoveriesPanel(recoveries) : ''}
     `;
     bindList(active, students, hasNext);
@@ -363,6 +454,48 @@ function bindPasscode() {
 
 function bindList(active, students, hasNext) {
   bindPasscode();
+
+  const alertForm = document.getElementById('alert-form');
+  if (alertForm) alertForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const button = alertForm.querySelector('button[type="submit"]');
+    const status = document.getElementById('alert-status');
+    button.disabled = true;
+    try {
+      await CS104DB.sendAlert(String(data.get('studentId') || ''), String(data.get('title')), String(data.get('body')), String(data.get('buttonLabel')));
+      status.textContent = 'اتبعت ✓';
+      render();
+    } catch (error) {
+      status.textContent = error.message;
+      button.disabled = false;
+    }
+  });
+
+  app.querySelectorAll('[data-del-alert]').forEach((button) => {
+    button.onclick = async () => {
+      if (!confirm('مسح التنبيه؟')) return;
+      button.disabled = true;
+      try { await CS104DB.deleteAlert(button.dataset.delAlert); render(); }
+      catch (error) { alert(error.message); button.disabled = false; }
+    };
+  });
+
+  const approveAll = document.getElementById('approve-all-drafts');
+  if (approveAll) approveAll.onclick = async () => {
+    const out = document.getElementById('drafts-result');
+    if (!confirm('اعتماد كل المسودات وإرسالها للطلبة؟')) return;
+    approveAll.disabled = true;
+    try {
+      const { sent } = await CS104DB.approveAllChats();
+      if (out) out.textContent = 'اتبعتت ' + sent + ' رسالة.';
+      render();
+    } catch (error) { if (out) out.textContent = error.message; approveAll.disabled = false; }
+  };
+
+  app.querySelectorAll('[data-chat]').forEach((button) => {
+    button.onclick = () => openChat(button.dataset.chat);
+  });
   app.querySelectorAll('[data-tab]').forEach((button) => {
     button.onclick = () => { tab = button.dataset.tab; render(); };
   });
@@ -466,6 +599,133 @@ function bindDetail(student) {
     };
   });
 }
+
+async function openChat(studentId) {
+  app.innerHTML = '<p class="empty-line" role="status">بيتحمّل…</p>';
+  try {
+    const data = await CS104DB.chatAdmin(studentId);
+    app.innerHTML = chatThreadPanel(data);
+    document.getElementById('back-chats').onclick = () => render();
+    const form = document.getElementById('reply-form');
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const body = String(new FormData(event.currentTarget).get('body') || '');
+      const button = form.querySelector('button[type="submit"]');
+      const status = document.getElementById('reply-status');
+      button.disabled = true;
+      try {
+        await CS104DB.replyChat(studentId, body);
+        openChat(studentId);
+      } catch (error) {
+        status.textContent = error.message;
+        button.disabled = false;
+      }
+    });
+    app.querySelectorAll('[data-approve]').forEach((button) => {
+      button.onclick = async () => {
+        if (!confirm('اعتماد الرسالة وإرسالها للطالب دلوقتي؟')) return;
+        button.disabled = true;
+        try { await CS104DB.approveChat(button.dataset.approve); openChat(studentId); }
+        catch (error) { alert(error.message); button.disabled = false; }
+      };
+    });
+    app.querySelectorAll('[data-drop]').forEach((button) => {
+      button.onclick = async () => {
+        if (!confirm('مسح المسودة؟')) return;
+        button.disabled = true;
+        try { await CS104DB.deleteChatDraft(button.dataset.drop); openChat(studentId); }
+        catch (error) { alert(error.message); button.disabled = false; }
+      };
+    });
+    const box = document.querySelector('.admin-chat');
+    if (box) box.scrollTop = box.scrollHeight;
+  } catch {
+    app.innerHTML = '<p class="empty-line">تعذّر تحميل المحادثة.</p>';
+  }
+}
+
+// ---------- floating chat (admin side) ----------
+const chatPop = document.getElementById('admin-chat-pop');
+const chatBody = document.getElementById('admin-chat-body');
+const chatTitle = document.getElementById('admin-chat-title');
+
+function openChatPanel() {
+  chatPop.hidden = false;
+  loadChatList();
+}
+
+async function loadChatList() {
+  chatTitle.textContent = 'محادثات الطلبة';
+  chatBody.innerHTML = '<p class="hint">بيتحمّل…</p>';
+  try {
+    const { chats } = await CS104DB.chatsAdmin();
+    chatBody.innerHTML = chats.length ? chats.map((c) => `<button class="chat-row" type="button" data-open-chat="${esc(c.studentId)}">
+      <b>${esc(c.name)}</b>
+      <span>${esc(String(c.last || '').slice(0, 60))}</span>
+      <em>${c.unread ? c.unread + ' جديد' : ''}${c.drafts ? ' · ' + c.drafts + ' مسودة' : ''}</em>
+    </button>`).join('') : '<p class="hint">مفيش محادثات لسه.</p>';
+    chatBody.querySelectorAll('[data-open-chat]').forEach((button) => {
+      button.onclick = () => openChatThread(button.dataset.openChat);
+    });
+  } catch {
+    chatBody.innerHTML = '<p class="hint">تعذّر تحميل المحادثات.</p>';
+  }
+}
+
+async function openChatThread(studentId) {
+  chatTitle.textContent = 'المحادثة';
+  chatBody.innerHTML = '<p class="hint">بيتحمّل…</p>';
+  try {
+    const data = await CS104DB.chatAdmin(studentId);
+    chatTitle.textContent = data.student.name;
+    chatBody.innerHTML = `<div class="chat-mini-list">
+      ${data.messages.length ? data.messages.map((m) => {
+        const isDraft = m.from === 'admin' && m.status === 'draft';
+        return `<div class="chat-msg ${m.from === 'admin' ? 'from-admin' : 'from-student'} ${isDraft ? 'draft' : ''}">
+          <p>${esc(m.body).replace(/\n/g, '<br>')}</p>
+          <span>${m.from === 'admin' ? (isDraft ? 'مسودة — مش اتبعتت' : 'اتبعتت') : 'الطالب'} · ${esc(fmtWhen(m.createdAt))}</span>
+          ${isDraft ? `<div class="row-btns"><button class="mini-btn" type="button" data-approve="${esc(m.id)}">اعتماد وإرسال</button><button class="mini-btn danger" type="button" data-drop="${esc(m.id)}">امسح</button></div>` : ''}
+        </div>`;
+      }).join('') : '<p class="hint">مفيش رسايل لسه.</p>'}
+    </div>
+    <form id="admin-reply" class="chat-pop-form">
+      <textarea name="body" rows="2" maxlength="1000" required placeholder="اكتب ردك... (مسودة)"></textarea>
+      <button class="btn primary" type="submit">حفظ</button>
+    </form>
+    <button class="mini-btn" type="button" id="admin-chat-back">→ كل المحادثات</button>`;
+    document.getElementById('admin-chat-back').onclick = loadChatList;
+    document.getElementById('admin-reply').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const body = String(new FormData(event.currentTarget).get('body') || '');
+      if (!body.trim()) return;
+      try { await CS104DB.replyChat(studentId, body); openChatThread(studentId); }
+      catch (error) { alert(error.message); }
+    });
+    chatBody.querySelectorAll('[data-approve]').forEach((button) => {
+      button.onclick = async () => {
+        if (!confirm('اعتماد الرسالة وإرسالها للطالب؟')) return;
+        try { await CS104DB.approveChat(button.dataset.approve); openChatThread(studentId); }
+        catch (error) { alert(error.message); }
+      };
+    });
+    chatBody.querySelectorAll('[data-drop]').forEach((button) => {
+      button.onclick = async () => {
+        try { await CS104DB.deleteChatDraft(button.dataset.drop); openChatThread(studentId); }
+        catch (error) { alert(error.message); }
+      };
+    });
+    const list = chatBody.querySelector('.chat-mini-list');
+    if (list) list.scrollTop = list.scrollHeight;
+  } catch {
+    chatBody.innerHTML = '<p class="hint">تعذّر تحميل المحادثة.</p>';
+  }
+}
+
+document.getElementById('admin-chat-fab').onclick = () => {
+  if (chatPop.hidden) openChatPanel();
+  else chatPop.hidden = true;
+};
+document.getElementById('admin-chat-close').onclick = () => { chatPop.hidden = true; };
 
 document.getElementById('refresh').onclick = () => render();
 document.getElementById('admin-logout').onclick = async () => {

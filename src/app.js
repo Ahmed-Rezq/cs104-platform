@@ -52,6 +52,8 @@ function topbar(active) {
     <a class="brand" href="#/course"><img class="platform-logo" src="./assets/logo/cs104-brand.png?v=2" alt=""><span class="brand-txt">CS104</span></a>
     <nav class="nav">${item('#/course', 'الكورس', 'course')}${item('#/stats', 'إحصائياتي', 'stats')}${item('#/messages', `رسايلي${unread ? ` (${unread})` : ''}`, 'messages')}</nav>
     <div class="top-actions">
+      <a class="icon-btn bell" href="#/alerts" aria-label="التنبيهات">🔔${Number(student()?.pendingAlerts || 0) ? `<b>${Number(student().pendingAlerts)}</b>` : ''}</a>
+
       <button class="icon-btn" type="button" data-theme-toggle aria-label="تغيير الوضع">☾</button>
       <button class="icon-btn" id="logout" type="button">خروج</button>
     </div>
@@ -63,8 +65,86 @@ function page(html, { nav = true, active = '' } = {}) {
   return `${nav ? topbar(active) : ''}
 <main class="wrap">${html}</main>
 <p id="sync-status" class="wrap hint" role="status" hidden></p>
-<footer class="foot">CS104 · منصة الكورس</footer>`;
+<footer class="foot">CS104 · منصة الكورس</footer>
+${nav && student() ? chatWidget(student()) : ''}`;
 }
+
+function chatWidget(s) {
+  const unread = Number(s.unreadChat || 0);
+  return `<div class="chat-fab-wrap">
+  <button class="chat-fab" type="button" id="chat-fab" aria-label="محادثة المنصة">
+    ${char('lesson', 'chat-fab-img')}
+    <b id="chat-badge" ${unread ? '' : 'hidden'}>${unread}</b>
+  </button>
+  <section class="chat-pop" id="chat-pop" hidden aria-label="محادثة المنصة">
+    <header class="chat-pop-head"><b>محادثة المنصة</b><button class="chat-x" type="button" id="chat-close" aria-label="إغلاق">×</button></header>
+    <div class="chat-pop-body" id="chat-pop-body"><p class="hint">بيتحمّل…</p></div>
+    <form id="chat-pop-form" class="chat-pop-form">
+      <textarea name="body" rows="2" maxlength="1000" required placeholder="اكتب رسالتك..."></textarea>
+      <button class="btn primary" type="submit">ابعت</button>
+    </form>
+    <p class="hint" id="chat-pop-status" role="status"></p>
+  </section>
+</div>`;
+}
+
+function chatBubbles(list) {
+  if (!list.length) return '<p class="hint">اكتب رسالتك وأول ما يوصلك رد هتلاقيه هنا.</p>';
+  return list.map((m) => `<div class="chat-msg ${m.from === 'admin' ? 'from-admin' : 'from-student'}">
+    <p>${esc(m.body).replace(/\n/g, '<br>')}</p>
+    <span>${new Date(m.createdAt).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Africa/Cairo' })}</span>
+  </div>`).join('');
+}
+
+async function openChatPop(s) {
+  const pop = document.getElementById('chat-pop');
+  const body = document.getElementById('chat-pop-body');
+  if (!pop || !body) return;
+  pop.hidden = false;
+  try {
+    const { messages } = await CS104DB.chat();
+    body.innerHTML = chatBubbles(messages);
+    body.scrollTop = body.scrollHeight;
+    s.unreadChat = 0;
+    const badge = document.getElementById('chat-badge');
+    if (badge) badge.hidden = true;
+  } catch {
+    body.innerHTML = '<p class="hint">تعذّر تحميل المحادثة. جرّب تاني.</p>';
+  }
+}
+
+document.addEventListener('click', (event) => {
+  if (event.target.closest('#chat-fab')) {
+    const s = student();
+    if (!s) return;
+    const pop = document.getElementById('chat-pop');
+    if (!pop) return;
+    if (pop.hidden) openChatPop(s);
+    else pop.hidden = true;
+  } else if (event.target.closest('#chat-close')) {
+    const pop = document.getElementById('chat-pop');
+    if (pop) pop.hidden = true;
+  }
+});
+
+document.addEventListener('submit', async (event) => {
+  if (event.target.id !== 'chat-pop-form') return;
+  event.preventDefault();
+  const form = event.target;
+  const s = student();
+  if (!s) return;
+  const button = form.querySelector('button[type="submit"]');
+  const status = document.getElementById('chat-pop-status');
+  button.disabled = true;
+  try {
+    await CS104DB.sendChat(String(new FormData(form).get('body') || ''));
+    form.reset();
+    await openChatPop(s);
+    if (status) status.textContent = 'اتبعتت ✓';
+  } catch (error) {
+    if (status) status.textContent = error.message;
+  } finally { button.disabled = false; }
+});
 
 function authShell(inner) {
   return `<div class="auth">
@@ -219,9 +299,9 @@ function suggestView(s, error) {
   ${error ? `<div class="alert">${esc(error)}</div>` : ''}
   <form id="suggest-form" class="stack">
     <label class="field"><span>إيه الإضافات اللي نفسك تكون في المنصة؟</span>
-      <textarea name="additions" rows="3" required maxlength="800" placeholder="مثال: تمارين بعد كل جزء، شهادة إتمام، أسئلة سريعة…"></textarea></label>
+      <textarea name="additions" rows="3" required maxlength="800" placeholder="اكتب اقتراحك هنا..."></textarea></label>
     <label class="field"><span>أي مادة نفسك يكون عندك فيها منصة زي دي؟</span>
-      <textarea name="subject" rows="2" required maxlength="200" placeholder="مثال: الفيزياء، الإنجليزي، الرياضيات…"></textarea></label>
+      <textarea name="subject" rows="2" required maxlength="200" placeholder="اكتب اسم المادة أو المجال اللي نفسك فيه..."></textarea></label>
     <button class="btn primary wide" type="submit">ابعت الاقتراح وادخل الكورس</button>
   </form>
   <p class="hint">الاقتراحات بتوصل لصاحب المنصة ومحدش من الطلبة بيشوفها.</p>
@@ -444,6 +524,44 @@ function statsView(s) {
 </section>`, { active: 'stats' });
 }
 
+function alertPageView(alert) {
+  return `<main class="alert-screen"><section class="alert-card">
+    ${char('lesson-complete', 'char-md')}
+    <h1>${esc(alert.title)}</h1>
+    <p class="alert-body">${esc(alert.body).replace(/\n/g, '<br>')}</p>
+    <button class="alert-big-btn" type="button" id="alert-press" data-id="${esc(alert.id)}">${esc(alert.buttonLabel)}</button>
+    <p class="hint">دوس على الزرار عشان تدخل المنصة.</p>
+  </section></main>`;
+}
+
+function alertsListView(list) {
+  return page(`<a class="back" href="#/course">→ رجوع</a>
+<div class="sec-head"><h2>التنبيهات</h2><span class="pill">${list.length}</span></div>
+${list.length ? `<div class="msg-list">${list.map((a) => `<a class="msg-card ${a.pressedAt ? '' : 'unread'}" href="#/alert/${esc(a.id)}">
+  <div class="msg-top"><span class="msg-kind">${a.pressedAt ? 'اتفتح واتضغط' : 'جديد'}</span><span class="msg-date">${new Date(a.createdAt).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' })}</span></div>
+  <h3>${esc(a.title)}</h3>
+  <p>${esc(a.body).replace(/\n/g, '<br>')}</p>
+  <span class="alert-open">افتح التنبيه ←</span>
+</a>`).join('')}</div>` : `<section class="empty-card tone-mint">${char('empty-state', 'char-md')}<h2>مفيش تنبيهات</h2><p class="muted">أول ما يوصلك تنبيه هتلاقيه هنا.</p></section>`}`, { active: 'alerts' });
+}
+
+function chatView(s, list) {
+  const bubble = (m) => `<div class="chat-msg ${m.from === 'admin' ? 'from-admin' : 'from-student'}">
+    <p>${esc(m.body).replace(/\n/g, '<br>')}</p>
+    <span>${new Date(m.createdAt).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Africa/Cairo' })}</span>
+  </div>`;
+  return page(`<a class="back" href="#/course">→ رجوع</a>
+<div class="sec-head"><h2>محادثة المنصة</h2>${char('lesson', 'char-xs')}</div>
+<div class="chat-box" id="chat-box">
+  ${list.length ? list.map(bubble).join('') : `<p class="hint">اكتب رسالتك وأول ما يوصلك رد هتلاقيه هنا.</p>`}
+</div>
+<form id="chat-form" class="chat-form">
+  <textarea name="body" rows="2" maxlength="1000" required placeholder="اكتب رسالتك..."></textarea>
+  <button class="btn primary" type="submit">ابعت</button>
+</form>
+<p class="hint" id="chat-status" role="status"></p>`, { active: 'chat' });
+}
+
 function notFound() {
   return page(`<section class="empty-card tone-pink">${char('not-found', 'char-md')}<h2>الصفحة مش موجودة</h2><p class="muted">ارجع للكورس.</p><a class="btn primary" href="#/course">الكورس</a></section>`);
 }
@@ -602,6 +720,10 @@ function route() {
     location.hash = '#/suggest';
     return;
   }
+  if (s.pendingAlert && head !== 'alert' && head !== 'alerts') {
+    location.hash = '#/alert/' + s.pendingAlert.id;
+    return;
+  }
   if (head === 'code') { app.innerHTML = codeView(s); bindTheme(); bindCopy(s); return; }
   if (head === 'suggest') { app.innerHTML = suggestView(s); bindSuggest(); bindTheme(); return; }
   if (head === 'thanks') { app.innerHTML = thanksView(s); bindTheme(); return; }
@@ -618,6 +740,19 @@ function route() {
   }
   if (head === 'stats') { app.innerHTML = statsView(s); bindTheme(); bindDeleteAccount(s); return; }
   if (head === 'messages') { app.innerHTML = messagesView(s, []); bindTheme(); loadMessages(s); return; }
+  if (head === 'alert') {
+    const alert = s.pendingAlert && s.pendingAlert.id === arg ? s.pendingAlert : null;
+    if (alert) {
+      app.innerHTML = alertPageView(alert);
+      CS104DB.alertSeen(alert.id).catch(() => {});
+      bindAlertPress(s, alert);
+      return;
+    }
+    location.hash = '#/alerts';
+    return;
+  }
+  if (head === 'alerts') { app.innerHTML = alertsListView([]); bindTheme(); loadAlerts(s); return; }
+  if (head === 'chat') { app.innerHTML = chatView(s, []); bindTheme(); loadChat(s); return; }
   app.innerHTML = notFound(); bindTheme();
 }
 
@@ -638,6 +773,70 @@ async function loadMessages(s) {
     app.innerHTML = `<section class="empty-card tone-pink">${char('error', 'char-md')}<h2>تعذّر تحميل الرسائل</h2><p class="muted">جرّب تحديث الصفحة.</p></section>`;
     bindTheme();
   }
+}
+
+async function loadAlerts(s) {
+  try {
+    const { alerts } = await CS104DB.alerts();
+    if (student() !== s) return;
+    document.getElementById('app').innerHTML = alertsListView(alerts);
+    bindTheme();
+  } catch { /* keep the empty view */ }
+}
+
+async function loadChat(s) {
+  try {
+    const { messages } = await CS104DB.chat();
+    if (student() !== s) return;
+    document.getElementById('app').innerHTML = chatView(s, messages);
+    bindTheme();
+    bindChatForm(s);
+    const box = document.getElementById('chat-box');
+    if (box) box.scrollTop = box.scrollHeight;
+    if (s.unreadChat) { s.unreadChat = 0; }
+  } catch { /* keep */ }
+}
+
+function bindChatForm(s) {
+  const form = document.getElementById('chat-form');
+  if (!form) return;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const button = form.querySelector('button[type="submit"]');
+    const status = document.getElementById('chat-status');
+    button.disabled = true;
+    try {
+      await CS104DB.sendChat(String(data.get('body') || ''));
+      const { messages } = await CS104DB.chat();
+      if (student() !== s) return;
+      document.getElementById('app').innerHTML = chatView(s, messages);
+      bindTheme();
+      bindChatForm(s);
+      const box = document.getElementById('chat-box');
+      if (box) box.scrollTop = box.scrollHeight;
+    } catch (error) {
+      status.textContent = error.message;
+      button.disabled = false;
+    }
+  });
+}
+
+function bindAlertPress(s, alert) {
+  const button = document.getElementById('alert-press');
+  if (!button) return;
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const result = await CS104DB.alertPress(alert.id);
+      s.pendingAlert = result.next || null;
+      s.pendingAlerts = Math.max(0, Number(s.pendingAlerts || 0) - 1);
+      location.hash = result.next ? '#/alert/' + result.next.id : '#/course';
+      route();
+    } catch (error) {
+      button.disabled = false;
+    }
+  });
 }
 
 function sync(action) {

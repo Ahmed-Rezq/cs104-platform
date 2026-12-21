@@ -66,6 +66,16 @@
   </div>
   <div id="admin-app"></div>
 </div>
+<div class="chat-fab-wrap">
+  <button class="chat-fab" type="button" id="admin-chat-fab" aria-label="محادثات الطلبة">
+    <img class="chat-fab-img" src="./assets/characters/lesson.png" alt="">
+    <b id="admin-chat-badge" hidden>0</b>
+  </button>
+  <section class="chat-pop" id="admin-chat-pop" hidden aria-label="محادثات الطلبة">
+    <header class="chat-pop-head"><b id="admin-chat-title">محادثات الطلبة</b><button class="chat-x" type="button" id="admin-chat-close" aria-label="إغلاق">×</button></header>
+    <div class="chat-pop-body" id="admin-chat-body"><p class="hint">بيتحمّل…</p></div>
+  </section>
+</div>
 <script src="./data.js?v=1"></script>
 <script src="./admin.js?v=1"></script>
 </body>
