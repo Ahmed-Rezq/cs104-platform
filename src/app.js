@@ -180,7 +180,8 @@ function authHomeView(error) {
         <span class="bs-sub">أول مرة هنا؟ اكتب اسمك والمنصة هتديك كود تحتفظ بيه.</span>
       </a>
     </div>
-    <p class="auth-help">نسيت الكود؟ <a href="#/recover">استعيد حسابك بالاسم</a>${notice}</p>
+    <a class="btn ghost wide recover-btn" href="#/recover">نسيت الكود؟ استعيد حسابك بالاسم</a>
+    ${notice}
   </section>`);
 }
 
@@ -217,7 +218,7 @@ function loginView(error) {
         <p class="hint">الكود بيبدأ بـ CS104، احتفظ بيه في مكان آمن.</p>
         <button class="btn primary wide" type="submit">دخول</button>
       </form>
-      <p class="hint"><a href="#/recover">نسيت الكود؟ استعيده بالاسم</a></p>
+      <a class="btn ghost wide recover-btn" href="#/recover">نسيت الكود؟ استعيده بالاسم</a>
       <p class="hint" id="auth-status" role="status"></p>
     </div>
   </section>`);
