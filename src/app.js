@@ -74,7 +74,7 @@ function chatWidget(s) {
   const unread = Number(s.unreadChat || 0);
   return `<div class="chat-fab-wrap">
   <button class="chat-fab" type="button" id="chat-fab" aria-label="كودي — روبوت المنصة">
-    ${char('lesson', 'chat-fab-img')}
+    <img class="chat-fab-img" src="${window.CS104_FACE || './assets/characters/lesson.png'}" alt="" aria-hidden="true">
     <b id="chat-badge" ${unread ? '' : 'hidden'}>${unread}</b>
   </button>
   <section class="chat-pop" id="chat-pop" hidden aria-label="كودي — روبوت المنصة">
