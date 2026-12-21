@@ -643,3 +643,26 @@ img { max-width: 100%; }
 [data-theme="dark"] .chat-row { background: #141930; border-color: #2A3054; }
 [data-theme="dark"] .chat-row em { color: #FF9AB4; }
 [data-theme="dark"] .chat-pop, [data-theme="dark"] .chat-fab { border-color: #262C4C; }
+
+.chat-pop-title { display: flex; flex-direction: column; line-height: 1.2; }
+.chat-pop-title b { font-size: .95rem; }
+.chat-pop-title small { font-size: .68rem; color: var(--muted); font-weight: 600; }
+
+/* level / milestone pages */
+.level-card { max-width: 680px; padding: 34px 26px; gap: 18px; background: linear-gradient(150deg, var(--card), #F6F1FF 60%, #FFF1F6); }
+[data-theme="dark"] .level-card { background: linear-gradient(150deg, #1A1834, #221B44 60%, #2C1B3B); border-color: #2C3358; }
+.level-card h1 { font-size: 1.7rem; }
+.level-card .alert-body { font-size: 1.02rem; }
+.level-card .alert-big-btn { padding: 18px 44px; font-size: 1.1rem; }
+.level-forms { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.level-form { border: 1px solid #EDE8FF; border-radius: 16px; padding: 12px; display: grid; gap: 8px; }
+[data-theme="dark"] .level-form { border-color: #2A3054; }
+.level-form h3 { margin: 0; font-size: .95rem; }
+.level-table-wrap { overflow-x: auto; }
+.level-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.level-table th, .level-table td { padding: 8px; border-bottom: 1px solid #EFEBFF; text-align: right; vertical-align: top; }
+[data-theme="dark"] .level-table th, [data-theme="dark"] .level-table td { border-color: #262C4C; }
+.level-table thead th { font-size: .76rem; color: var(--muted); font-weight: 700; }
+.level-table .lv-none { color: var(--muted); }
+.level-table .lv-seen { color: #9A7B00; }
+.level-table .lv-done { color: #12855A; font-weight: 700; }

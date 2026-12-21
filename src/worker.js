@@ -164,9 +164,12 @@ async function profile(env, row) {
       LEFT JOIN alert_states AS st ON st.alert_id = a.id AND st.student_id = ?
       WHERE (a.student_id IS NULL OR a.student_id = ?) AND st.pressed_at IS NULL`).bind(row.id, row.id).first(),
   ]);
+  await ensureLevelDrafts(env, row);
+  const level = await pendingLevel(env, row.id);
   return {
     ...profileData(row, progress),
     code: row.code,
+    pendingLevel: level,
     unreadMessages: unread,
     startReminder: reminder,
     pendingAlert: pending ? { id: pending.id, title: pending.title, body: pending.body, buttonLabel: pending.button_label } : null,
@@ -356,6 +359,7 @@ async function pendingAlert(env, studentId) {
   const row = await env.DB.prepare(`SELECT a.* FROM alerts AS a
     LEFT JOIN alert_states AS st ON st.alert_id = a.id AND st.student_id = ?
     WHERE (a.student_id IS NULL OR a.student_id = ?) AND st.pressed_at IS NULL
+      AND COALESCE(a.mode, 'gate') = 'gate'
     ORDER BY a.created_at ASC LIMIT 1`).bind(studentId, studentId).first();
   return row || null;
 }
@@ -389,6 +393,122 @@ async function chatThread(env, studentId, { includeDrafts = false } = {}) {
     : "SELECT * FROM chat_messages WHERE student_id = ? AND (from_role = 'student' OR status = 'sent') ORDER BY created_at ASC";
   const { results } = await env.DB.prepare(sql).bind(studentId).all();
   return results;
+}
+
+
+// ---------- level messages (per-student, approved by the owner) ----------
+const LEVEL_TRIGGERS = [
+  { key: 'welcome', label: 'أول زيارة للمنصة' },
+  { key: 'first_video', label: 'خلاص أول قسم فيديوهات' },
+  { key: 'first_notes', label: 'خلاص أول قسم مذكرات' },
+  { key: 'p25', label: 'تقدّم ٢٥٪' },
+  { key: 'p50', label: 'تقدّم ٥٠٪' },
+  { key: 'p75', label: 'تقدّم ٧٥٪' },
+  { key: 'p100', label: 'تقدّم ١٠٠٪' },
+];
+const LEVEL_BANDS = [
+  { key: 'lt25', label: 'أقل من ٢٥٪' },
+  { key: 'b25', label: 'من ٢٥٪ لأقل من ٥٠٪' },
+  { key: 'b50', label: 'من ٥٠٪ لأقل من ٧٥٪' },
+  { key: 'b75', label: 'من ٧٥٪ لأقل من ١٠٠٪' },
+  { key: 'b100', label: '١٠٠٪' },
+];
+const LEVEL_TEMPLATES = {
+  lt25: { title: 'يلا نبدأ يا {الاسم}', body: 'لسه نسبة تقدمك {النسبة}٪. عايزين نشوف تقدم أكبر خلال الأيام الجاية، ابدأ بجزء واحد بس النهاردة.', buttonLabel: 'هبدأ' },
+  b25: { title: 'خطوة حلوة يا {الاسم}', body: 'وصلت {النسبة}٪ من الكورس. كمّل بنفس الشكل وخلي كل يوم فيه جزء صغير.', buttonLabel: 'كمّل' },
+  b50: { title: 'برافو يا {الاسم}!', body: 'خلصت {النسبة}٪ من الكورس. أنت عدّيت النص، حافظ على الحماس ده.', buttonLabel: 'كمّل' },
+  b75: { title: 'قرّبت تخلص يا {الاسم}', body: 'وصلت {النسبة}٪. فاضل شوية صغير، كمّل لحد آخر جزء.', buttonLabel: 'كمّل' },
+  b100: { title: 'مبروك يا {الاسم}', body: 'خلصت {النسبة}٪ من الكورس. راجع المذكرات تاني وخلّي المراجعة عادة.', buttonLabel: 'تمام' },
+};
+
+function bandOf(percent) {
+  if (percent >= 99.5) return 'b100';
+  if (percent >= 75) return 'b75';
+  if (percent >= 50) return 'b50';
+  if (percent >= 25) return 'b25';
+  return 'lt25';
+}
+
+async function levelTemplates(env) {
+  const { results } = await env.DB.prepare("SELECT key, value FROM settings WHERE key LIKE 'level:%'").all();
+  const saved = new Map();
+  results.forEach((row) => {
+    try { saved.set(row.key.slice(6), JSON.parse(row.value)); } catch {}
+  });
+  return LEVEL_BANDS.map((band) => {
+    const row = saved.get(band.key) || {};
+    const base = LEVEL_TEMPLATES[band.key];
+    return {
+      band: band.key, label: band.label,
+      title: row.title || base.title,
+      body: row.body || base.body,
+      buttonLabel: row.buttonLabel || base.buttonLabel,
+    };
+  });
+}
+
+const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+const arabicNumber = (value) => String(value).replace(/[0-9]/g, (d) => AR_DIGITS[Number(d)]);
+function renderTemplate(text, name, percent) {
+  return String(text || '')
+    .replaceAll('{الاسم}', name || '')
+    .replaceAll('{النسبة}', arabicNumber(percent));
+}
+
+async function levelSnapshot(env, studentId) {
+  const { results } = await env.DB.prepare('SELECT * FROM progress WHERE student_id = ?').bind(studentId).all();
+  const first = results.find(row => Number(row.part_id) === 1);
+  const percent = results.length ? results.reduce((sum, p) => sum
+    + (p.duration ? Math.min(100, (p.position / p.duration) * 100) : (p.completed ? 100 : 0)), 0) / PARTS : 0;
+  return {
+    percent: Math.round(percent),
+    met: {
+      welcome: true,
+      first_video: Boolean(first && first.completed),
+      first_notes: Boolean(first && Number(first.note_opens) > 0),
+      p25: percent >= 25,
+      p50: percent >= 50,
+      p75: percent >= 75,
+      p100: percent >= 99.5,
+    },
+  };
+}
+
+async function ensureLevelDrafts(env, student) {
+  const snap = await levelSnapshot(env, student.id);
+  const { results: existing } = await env.DB.prepare('SELECT trigger_key FROM level_messages WHERE student_id = ?').bind(student.id).all();
+  const have = new Set(existing.map(row => row.trigger_key));
+  const missing = LEVEL_TRIGGERS.filter(t => snap.met[t.key] && !have.has(t.key));
+  if (!missing.length) return;
+  const templates = await levelTemplates(env);
+  const band = bandOf(snap.percent);
+  const tpl = templates.find(item => item.band === band) || templates[0];
+  const now = Date.now();
+  for (const trigger of missing) {
+    await env.DB.prepare(`INSERT OR IGNORE INTO level_messages
+      (id, student_id, trigger_key, band, title, body, button_label, status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?)`)
+      .bind(crypto.randomUUID(), student.id, trigger.key, band,
+        renderTemplate(tpl.title, student.name, snap.percent),
+        renderTemplate(tpl.body, student.name, snap.percent),
+        tpl.buttonLabel, now).run();
+  }
+}
+
+async function pendingLevel(env, studentId) {
+  const row = await env.DB.prepare(`SELECT * FROM level_messages
+    WHERE student_id = ? AND status = 'approved' AND pressed_at IS NULL
+    ORDER BY created_at ASC LIMIT 1`).bind(studentId).first();
+  if (!row) return null;
+  await env.DB.prepare('UPDATE level_messages SET seen_at = COALESCE(seen_at, ?) WHERE id = ?').bind(Date.now(), row.id).run();
+  return { id: row.id, triggerKey: row.trigger_key, title: row.title, body: row.body, buttonLabel: row.button_label };
+}
+
+async function markLevel(env, studentId, id, field) {
+  const row = await env.DB.prepare('SELECT * FROM level_messages WHERE id = ? AND student_id = ?').bind(id, studentId).first();
+  if (!row || row.status !== 'approved') return false;
+  await env.DB.prepare(`UPDATE level_messages SET ${field} = COALESCE(${field}, ?) WHERE id = ?`).bind(Date.now(), id).run();
+  return true;
 }
 
 // ---------- admin ----------
@@ -640,11 +760,12 @@ async function api(request, env, url) {
       const body = textFrom(data?.body, 1500);
       const label = textFrom(data?.buttonLabel, 60);
       const target = data?.studentId ? String(data.studentId) : null;
+      const mode = data?.mode === 'bell' ? 'bell' : 'gate';
       if (!title || !body || !label) return fail(400, 'اكتب العنوان والنص ونص الزرار.');
       if (target && !(await studentById(env, target))) return fail(404, 'الطالب مش موجود.');
       const id = crypto.randomUUID();
-      await env.DB.prepare('INSERT INTO alerts (id, student_id, title, body, button_label, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(id, target, title, body, label, Date.now()).run();
+      await env.DB.prepare('INSERT INTO alerts (id, student_id, title, body, button_label, created_at, mode) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, target, title, body, label, Date.now(), mode).run();
       return json({ id });
     }
     if (route === 'GET /api/admin/alerts') {
@@ -664,13 +785,78 @@ async function api(request, env, url) {
         const targets = a.student_id ? [a.student_id] : students.map((row) => row.id);
         return {
           id: a.id, title: a.title, body: a.body, buttonLabel: a.button_label,
-          createdAt: a.created_at, forAll: !a.student_id,
+          createdAt: a.created_at, forAll: !a.student_id, mode: a.mode || 'gate',
           students: targets.map((id) => {
             const state = stateBy.get(a.id)?.get(id);
             return { id, name: names.get(id) || '—', seenAt: state?.seen_at || null, pressedAt: state?.pressed_at || null };
           }),
         };
       }) });
+    }
+    if (route === 'GET /api/admin/levels') {
+      const templates = await levelTemplates(env);
+      const { results: students } = await env.DB.prepare('SELECT id, name FROM students ORDER BY joined ASC').all();
+      for (const student of students) await ensureLevelDrafts(env, student);
+      const { results: rows } = await env.DB.prepare(`SELECT m.*, st.name, st.joined FROM level_messages AS m
+        JOIN students AS st ON st.id = m.student_id ORDER BY m.created_at DESC LIMIT 400`).all();
+      const progress = new Map();
+      const { results: progressRows } = await env.DB.prepare('SELECT * FROM progress').all();
+      const grouped = new Map();
+      progressRows.forEach((row) => {
+        if (!grouped.has(row.student_id)) grouped.set(row.student_id, []);
+        grouped.get(row.student_id).push(row);
+      });
+      students.forEach((student) => {
+        const list = grouped.get(student.id) || [];
+        const percent = list.length ? list.reduce((sum, p) => sum
+          + (p.duration ? Math.min(100, (p.position / p.duration) * 100) : (p.completed ? 100 : 0)), 0) / PARTS : 0;
+        progress.set(student.id, Math.round(percent));
+      });
+      return json({
+        templates,
+        students: students.map(s => ({ id: s.id, name: s.name, percent: progress.get(s.id) || 0 })),
+        messages: rows.map((row) => ({
+          id: row.id, studentId: row.student_id, name: row.name, triggerKey: row.trigger_key,
+          band: row.band, title: row.title, body: row.body, buttonLabel: row.button_label,
+          status: row.status, createdAt: row.created_at, approvedAt: row.approved_at,
+          seenAt: row.seen_at, pressedAt: row.pressed_at,
+        })),
+      });
+    }
+    if (route === 'POST /api/admin/level/save') {
+      const data = await readBody(request);
+      const id = String(data?.id || '');
+      const title = textFrom(data?.title, 140);
+      const body = textFrom(data?.body, 1200);
+      const buttonLabel = textFrom(data?.buttonLabel, 60);
+      if (!title || !body || !buttonLabel) return fail(400, 'اكتب العنوان والنص ونص الزرار.');
+      await env.DB.prepare('UPDATE level_messages SET title = ?, body = ?, button_label = ? WHERE id = ?')
+        .bind(title, body, buttonLabel, id).run();
+      return json({ ok: true });
+    }
+    if (route === 'POST /api/admin/level/approve') {
+      const data = await readBody(request);
+      const id = String(data?.id || '');
+      await env.DB.prepare("UPDATE level_messages SET status = 'approved', approved_at = COALESCE(approved_at, ?) WHERE id = ?")
+        .bind(Date.now(), id).run();
+      return json({ ok: true });
+    }
+    if (route === 'POST /api/admin/level/delete') {
+      const data = await readBody(request);
+      await env.DB.prepare('DELETE FROM level_messages WHERE id = ?').bind(String(data?.id || '')).run();
+      return json({ ok: true });
+    }
+    if (route === 'POST /api/admin/level-template') {
+      const data = await readBody(request);
+      const band = String(data?.band || '');
+      if (!LEVEL_BANDS.some(item => item.key === band)) return fail(400, 'الشريحة مش معروفة.');
+      const title = textFrom(data?.title, 140);
+      const body = textFrom(data?.body, 1200);
+      const buttonLabel = textFrom(data?.buttonLabel, 60);
+      if (!title || !body || !buttonLabel) return fail(400, 'اكتب العنوان والنص ونص الزرار.');
+      await env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .bind('level:' + band, JSON.stringify({ title, body, buttonLabel, updatedAt: Date.now() })).run();
+      return json({ ok: true });
     }
     if (route === 'POST /api/admin/alert/delete') {
       const data = await readBody(request);
@@ -828,7 +1014,7 @@ async function api(request, env, url) {
     const list = await alertsFor(env, student.id);
     return json({ alerts: list.map((a) => ({
       id: a.id, title: a.title, body: a.body, buttonLabel: a.button_label,
-      createdAt: a.created_at, seenAt: a.seen_at, pressedAt: a.pressed_at,
+      createdAt: a.created_at, seenAt: a.seen_at, pressedAt: a.pressed_at, mode: a.mode || 'gate',
     })) });
   }
   if (route === 'POST /api/alerts/seen') {
@@ -843,6 +1029,22 @@ async function api(request, env, url) {
     if (!ok) return fail(404, 'التنبيه مش موجود.');
     const next = await pendingAlert(env, student.id);
     return json({ ok: true, next: next ? { id: next.id, title: next.title, body: next.body, buttonLabel: next.button_label } : null });
+  }
+  if (route === 'GET /api/levels') {
+    const { results } = await env.DB.prepare('SELECT * FROM level_messages WHERE student_id = ? ORDER BY created_at ASC')
+      .bind(student.id).all();
+    return json({ levels: results.map((row) => ({
+      id: row.id, triggerKey: row.trigger_key, title: row.title, body: row.body,
+      buttonLabel: row.button_label, status: row.status, createdAt: row.created_at,
+      seenAt: row.seen_at, pressedAt: row.pressed_at,
+    })) });
+  }
+  if (route === 'POST /api/levels/press') {
+    const data = await readBody(request);
+    const ok = await markLevel(env, student.id, String(data?.id || ''), 'pressed_at');
+    if (!ok) return fail(404, 'الرسالة مش موجودة.');
+    const next = await pendingLevel(env, student.id);
+    return json({ ok: true, next });
   }
   if (route === 'GET /api/chat') {
     const messages = await chatThread(env, student.id);

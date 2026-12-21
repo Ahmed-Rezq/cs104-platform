@@ -155,11 +155,18 @@ function recoveriesPanel(list) {
 function alertsPanel(list, students) {
   const options = students.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
   return `<section class="panel-card">
-    <div class="panel-head"><h2>تنبيه جديد</h2><span class="hint">بيظهر للطالب في صفحة كاملة لازم يدوس زرارها</span></div>
+    <div class="panel-head"><h2>تنبيه جديد</h2><span class="hint">اختار: في الجرس بس، أو إجباري قبل الدخول</span></div>
     <form class="msg-form" id="alert-form">
       <div class="row2">
         <select name="studentId"><option value="">كل الطلاب</option>${options}</select>
         <input name="title" maxlength="140" required placeholder="عنوان التنبيه">
+      </div>
+      <div class="row2">
+        <select name="mode">
+          <option value="bell">في الجرس بس</option>
+          <option value="gate">إجباري قبل الدخول (صفحة كاملة)</option>
+        </select>
+        <span class="hint">الجرس: بيظهر في الإشعارات، ولما يدوس الزرار يتحول مقروء. الإجباري: صفحة كاملة بزرار كبير قبل ما يدخل.</span>
       </div>
       <textarea name="body" rows="3" maxlength="1500" required placeholder="نص التنبيه..."></textarea>
       <div class="row2">
@@ -171,7 +178,7 @@ function alertsPanel(list, students) {
   <section class="panel-card">
     <div class="panel-head"><h2>التنبيهات (${list.length})</h2><span class="hint">مين شاف ومين داس</span></div>
     ${list.length ? list.map((item) => `<div class="rec-req">
-      <h3>${esc(item.title)} ${item.forAll ? '<span class="read-flag">لكل الطلاب</span>' : ''}</h3>
+      <h3>${esc(item.title)} ${item.forAll ? '<span class="read-flag">لكل الطلاب</span>' : ''} ${(item.mode || 'gate') === 'bell' ? '<span class="read-flag">في الجرس بس</span>' : '<span class="read-flag draft">إجباري قبل الدخول</span>'}</h3>
       <p>${esc(item.body).replace(/\n/g, '<br>')}</p>
       <div class="sugg-meta"><span>الزرار: «${esc(item.buttonLabel)}»</span><span>${esc(fmtWhen(item.createdAt))}</span>
       <button class="mini-btn danger" type="button" data-del-alert="${esc(item.id)}">امسح التنبيه</button></div>
@@ -184,6 +191,89 @@ function alertsPanel(list, students) {
       </div>
     </div>`).join('') : '<p class="empty-line">مفيش تنبيهات لسه.</p>'}
   </section>`;
+}
+
+
+function levelsPanel(data) {
+  if (!data) return '';
+  const when = (t) => (t ? fmtWhen(t) : '—');
+  const triggerLabel = {
+    welcome: 'أول زيارة', first_video: 'أول فيديو', first_notes: 'أول مذكرة',
+    p25: '٢٥٪', p50: '٥٠٪', p75: '٧٥٪', p100: '١٠٠٪',
+  };
+  const drafts = data.messages.filter((m) => m.status !== 'approved');
+  const approved = data.messages.filter((m) => m.status === 'approved');
+  const card = (m) => `<form class="msg-form level-form" data-level-msg="${esc(m.id)}">
+    <h3>${esc(m.name)} — ${triggerLabel[m.triggerKey] || esc(m.triggerKey)} ${m.status === 'approved' ? '<span class="read-flag on">معتمدة</span>' : '<span class="read-flag draft">مستنية اعتمادك</span>'}</h3>
+    <input name="title" maxlength="140" required value="${esc(m.title)}">
+    <textarea name="body" rows="2" maxlength="1200" required>${esc(m.body)}</textarea>
+    <div class="row2">
+      <input name="buttonLabel" maxlength="60" required value="${esc(m.buttonLabel)}">
+      <div class="row-btns">
+        <button class="btn primary" type="submit">احفظ التعديل</button>
+        ${m.status === 'approved' ? '' : `<button class="btn ghost" type="button" data-level-approve="${esc(m.id)}">اعتمد وخلّيها تظهر</button>`}
+        <button class="mini-btn danger" type="button" data-level-delete="${esc(m.id)}">امسح</button>
+      </div>
+    </div>
+    <p class="sugg-meta"><span>شاف: ${m.seenAt ? esc(when(m.seenAt)) : 'لسه'}</span><span>داس: ${m.pressedAt ? esc(when(m.pressedAt)) : 'لسه'}</span></p>
+    <span class="hint" data-level-status role="status"></span>
+  </form>`;
+  return `<section class="panel-card">
+    <div class="panel-head"><h2>رسايل الطلاب (${drafts.length} مستنية اعتمادك)</h2><span class="hint">الرسالة بتظهر للطالب بعد اعتمادك بس، وبالنص الكامل باسمه ونسبته</span></div>
+    ${drafts.length ? drafts.map(card).join('') : '<p class="empty-line">مفيش رسايل مستنية اعتماد.</p>'}
+    ${approved.length ? `<details><summary class="hint">رسايل معتمدة (${approved.length})</summary>${approved.map(card).join('')}</details>` : ''}
+  </section>
+  <section class="panel-card">
+    <div class="panel-head"><h2>نصوص الشرائح الافتراضية</h2><span class="hint">النص بيتولد من الشريحة، وفيه {الاسم} و{النسبة}</span></div>
+    <div class="level-forms">
+    ${data.templates.map((t) => `<form class="msg-form level-form" data-level-tpl="${esc(t.band)}">
+      <h3>${esc(t.label)}</h3>
+      <input name="title" maxlength="140" required value="${esc(t.title)}">
+      <textarea name="body" rows="2" maxlength="1200" required>${esc(t.body)}</textarea>
+      <div class="row2">
+        <input name="buttonLabel" maxlength="60" required value="${esc(t.buttonLabel)}">
+        <div class="row-btns"><button class="btn primary" type="submit">احفظ</button><span class="hint" data-level-status role="status"></span></div>
+      </div>
+    </form>`).join('')}
+    </div>
+  </section>`;
+}
+
+function bindLevels() {
+  document.querySelectorAll('form[data-level-msg]').forEach((form) => {
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const data = new FormData(form);
+      const status = form.querySelector('[data-level-status]');
+      try {
+        await CS104DB.saveLevelMessage(form.dataset.levelMsg, String(data.get('title') || ''), String(data.get('body') || ''), String(data.get('buttonLabel') || ''));
+        if (status) status.textContent = 'اتحفظ ✓';
+      } catch (error) { if (status) status.textContent = error.message; }
+    });
+  });
+  document.querySelectorAll('form[data-level-tpl]').forEach((form) => {
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const data = new FormData(form);
+      const status = form.querySelector('[data-level-status]');
+      try {
+        await CS104DB.saveLevelTemplate(form.dataset.levelTpl, String(data.get('title') || ''), String(data.get('body') || ''), String(data.get('buttonLabel') || ''));
+        if (status) status.textContent = 'اتحفظ ✓';
+      } catch (error) { if (status) status.textContent = error.message; }
+    });
+  });
+  document.querySelectorAll('[data-level-approve]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try { await CS104DB.approveLevelMessage(button.dataset.levelApprove); render(); } catch { button.disabled = false; }
+    });
+  });
+  document.querySelectorAll('[data-level-delete]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try { await CS104DB.deleteLevelMessage(button.dataset.levelDelete); render(); } catch { button.disabled = false; }
+    });
+  });
 }
 
 function chatsPanel(list) {
@@ -388,11 +478,12 @@ async function render(id) {
 
   app.innerHTML = '<p class="empty-line" role="status">بيتحمّل…</p>';
   try {
-    const [{ students, visits, hasNext, suggestions }, { recoveries }, { alerts: alertsList }, { chats }, { drafts }] = await Promise.all([
-      CS104DB.report(page), CS104DB.recoveries(), CS104DB.alertsAdmin(), CS104DB.chatsAdmin(), CS104DB.draftsAdmin(),
+    const [{ students, visits, hasNext, suggestions }, { recoveries }, { alerts: alertsList }, { chats }, { drafts }, levels] = await Promise.all([
+      CS104DB.report(page), CS104DB.recoveries(), CS104DB.alertsAdmin(), CS104DB.chatsAdmin(), CS104DB.draftsAdmin(), CS104DB.levelsAdmin(),
     ]);
     if (active !== generation) return;
     const pendingRecoveries = recoveries.filter((r) => r.status === 'pending').length;
+    const levelsPending = levels.messages.filter((m) => m.status !== 'approved').length;
     app.innerHTML = `
       <div class="admin-tabs">
         <button class="admin-tab ${tab === 'students' ? 'on' : ''}" type="button" data-tab="students">الطلاب</button>
@@ -400,6 +491,7 @@ async function render(id) {
         <button class="admin-tab ${tab === 'alerts' ? 'on' : ''}" type="button" data-tab="alerts">التنبيهات</button>
         <button class="admin-tab ${tab === 'chats' ? 'on' : ''}" type="button" data-tab="chats">المحادثات</button>
         <button class="admin-tab ${tab === 'drafts' ? 'on' : ''}" type="button" data-tab="drafts">مسودات مستنية موافقة${drafts.length ? ` (${drafts.length})` : ''}</button>
+        <button class="admin-tab ${tab === 'levels' ? 'on' : ''}" type="button" data-tab="levels">رسايل الطلاب${levelsPending ? ` (${levelsPending})` : ''}</button>
         <button class="admin-tab ${tab === 'recoveries' ? 'on' : ''}" type="button" data-tab="recoveries">استعادة الحساب${pendingRecoveries ? ` (${pendingRecoveries})` : ''}</button>
       </div>
       <section class="panel-card"><div class="panel-head"><h2>تذكير البدء</h2></div>
@@ -411,6 +503,7 @@ async function render(id) {
       ${tab === 'alerts' ? alertsPanel(alertsList, students) : ''}
       ${tab === 'chats' ? chatsPanel(chats) : ''}
       ${tab === 'drafts' ? draftsPanel(drafts) : ''}
+      ${tab === 'levels' ? levelsPanel(levels) : ''}
       ${tab === 'recoveries' ? recoveriesPanel(recoveries) : ''}
     `;
     bindList(active, students, hasNext);
@@ -454,6 +547,7 @@ function bindPasscode() {
 
 function bindList(active, students, hasNext) {
   bindPasscode();
+  bindLevels();
 
   const alertForm = document.getElementById('alert-form');
   if (alertForm) alertForm.addEventListener('submit', async (event) => {
@@ -463,7 +557,7 @@ function bindList(active, students, hasNext) {
     const status = document.getElementById('alert-status');
     button.disabled = true;
     try {
-      await CS104DB.sendAlert(String(data.get('studentId') || ''), String(data.get('title')), String(data.get('body')), String(data.get('buttonLabel')));
+      await CS104DB.sendAlert(String(data.get('studentId') || ''), String(data.get('title')), String(data.get('body')), String(data.get('buttonLabel')), String(data.get('mode') || 'gate'));
       status.textContent = 'اتبعت ✓';
       render();
     } catch (error) {

@@ -72,12 +72,12 @@ ${nav && student() ? chatWidget(student()) : ''}`;
 function chatWidget(s) {
   const unread = Number(s.unreadChat || 0);
   return `<div class="chat-fab-wrap">
-  <button class="chat-fab" type="button" id="chat-fab" aria-label="محادثة المنصة">
+  <button class="chat-fab" type="button" id="chat-fab" aria-label="كودي — روبوت المنصة">
     ${char('lesson', 'chat-fab-img')}
     <b id="chat-badge" ${unread ? '' : 'hidden'}>${unread}</b>
   </button>
-  <section class="chat-pop" id="chat-pop" hidden aria-label="محادثة المنصة">
-    <header class="chat-pop-head"><b>محادثة المنصة</b><button class="chat-x" type="button" id="chat-close" aria-label="إغلاق">×</button></header>
+  <section class="chat-pop" id="chat-pop" hidden aria-label="كودي — روبوت المنصة">
+    <header class="chat-pop-head"><span class="chat-pop-title"><b>كودي</b><small>روبوت المنصة</small></span><button class="chat-x" type="button" id="chat-close" aria-label="إغلاق">×</button></header>
     <div class="chat-pop-body" id="chat-pop-body"><p class="hint">بيتحمّل…</p></div>
     <form id="chat-pop-form" class="chat-pop-form">
       <textarea name="body" rows="2" maxlength="1000" required placeholder="اكتب رسالتك..."></textarea>
@@ -534,15 +534,44 @@ function alertPageView(alert) {
   </section></main>`;
 }
 
+
+function levelView(m) {
+  return `<main class="alert-screen level-screen"><section class="alert-card level-card">
+    ${char('lesson-complete', 'char-md')}
+    <h1>${esc(m.title)}</h1>
+    <p class="alert-body">${esc(m.body).replace(/\n/g, '<br>')}</p>
+    <button class="alert-big-btn" type="button" id="level-press" data-id="${esc(m.id)}">${esc(m.buttonLabel)}</button>
+  </section></main>`;
+}
+
+function bindLevelPress(s, m) {
+  const button = document.getElementById('level-press');
+  if (!button) return;
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const result = await CS104DB.levelPress(m.id);
+      s.pendingLevel = result.next || null;
+      if (result.next) { route(); } else { location.hash = '#/course'; route(); }
+    } catch {
+      button.disabled = false;
+    }
+  });
+}
+
 function alertsListView(list) {
   return page(`<a class="back" href="#/course">→ رجوع</a>
 <div class="sec-head"><h2>التنبيهات</h2><span class="pill">${list.length}</span></div>
-${list.length ? `<div class="msg-list">${list.map((a) => `<a class="msg-card ${a.pressedAt ? '' : 'unread'}" href="#/alert/${esc(a.id)}">
-  <div class="msg-top"><span class="msg-kind">${a.pressedAt ? 'اتفتح واتضغط' : 'جديد'}</span><span class="msg-date">${new Date(a.createdAt).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' })}</span></div>
+${list.length ? `<div class="msg-list">${list.map((a) => {
+    const gate = (a.mode || 'gate') === 'gate';
+    const head = `<div class="msg-top"><span class="msg-kind">${a.pressedAt ? 'مقروء' : 'جديد'}</span><span class="msg-date">${new Date(a.createdAt).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' })}</span></div>
   <h3>${esc(a.title)}</h3>
-  <p>${esc(a.body).replace(/\n/g, '<br>')}</p>
-  <span class="alert-open">افتح التنبيه ←</span>
-</a>`).join('')}</div>` : `<section class="empty-card tone-mint">${char('empty-state', 'char-md')}<h2>مفيش تنبيهات</h2><p class="muted">أول ما يوصلك تنبيه هتلاقيه هنا.</p></section>`}`, { active: 'alerts' });
+  <p>${esc(a.body).replace(/\n/g, '<br>')}</p>`;
+    return gate
+      ? `<a class="msg-card ${a.pressedAt ? '' : 'unread'}" href="#/alert/${esc(a.id)}">${head}<span class="alert-open">افتح التنبيه ←</span></a>`
+      : `<div class="msg-card ${a.pressedAt ? '' : 'unread'}">${head}
+  <div class="row-btns">${a.pressedAt ? '<span class="read-flag on">مقروء ✓</span>' : `<button class="mini-btn" type="button" data-alert-read="${esc(a.id)}">${esc(a.buttonLabel)}</button>`}</div></div>`;
+  }).join('')}</div>` : `<section class="empty-card tone-mint">${char('empty-state', 'char-md')}<h2>مفيش تنبيهات</h2><p class="muted">أول ما يوصلك تنبيه هتلاقيه هنا.</p></section>`}`, { active: 'alerts' });
 }
 
 function chatView(s, list) {
@@ -551,7 +580,7 @@ function chatView(s, list) {
     <span>${new Date(m.createdAt).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Africa/Cairo' })}</span>
   </div>`;
   return page(`<a class="back" href="#/course">→ رجوع</a>
-<div class="sec-head"><h2>محادثة المنصة</h2>${char('lesson', 'char-xs')}</div>
+<div class="sec-head"><h2>كودي <small class="muted">روبوت المنصة</small></h2>${char('lesson', 'char-xs')}</div>
 <div class="chat-box" id="chat-box">
   ${list.length ? list.map(bubble).join('') : `<p class="hint">اكتب رسالتك وأول ما يوصلك رد هتلاقيه هنا.</p>`}
 </div>
@@ -724,6 +753,10 @@ function route() {
     location.hash = '#/alert/' + s.pendingAlert.id;
     return;
   }
+  if (s.pendingLevel && head !== 'level' && head !== 'suggest' && head !== 'thanks' && head !== 'code') {
+    location.hash = '#/level';
+    return;
+  }
   if (head === 'code') { app.innerHTML = codeView(s); bindTheme(); bindCopy(s); return; }
   if (head === 'suggest') { app.innerHTML = suggestView(s); bindSuggest(); bindTheme(); return; }
   if (head === 'thanks') { app.innerHTML = thanksView(s); bindTheme(); return; }
@@ -749,6 +782,13 @@ function route() {
       return;
     }
     location.hash = '#/alerts';
+    return;
+  }
+  if (head === 'level') {
+    if (!s.pendingLevel) { location.hash = '#/course'; return; }
+    app.innerHTML = levelView(s.pendingLevel);
+    bindTheme();
+    bindLevelPress(s, s.pendingLevel);
     return;
   }
   if (head === 'alerts') { app.innerHTML = alertsListView([]); bindTheme(); loadAlerts(s); return; }
@@ -781,6 +821,19 @@ async function loadAlerts(s) {
     if (student() !== s) return;
     document.getElementById('app').innerHTML = alertsListView(alerts);
     bindTheme();
+    document.querySelectorAll('[data-alert-read]').forEach((button) => {
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          await CS104DB.alertPress(button.dataset.alertRead);
+          const current = student();
+          if (current) current.pendingAlerts = Math.max(0, Number(current.pendingAlerts || 0) - 1);
+          await loadAlerts(s);
+          const bell = document.querySelector('.icon-btn.bell');
+          if (bell) bell.innerHTML = '🔔' + (Number(student()?.pendingAlerts || 0) ? `<b>${Number(student().pendingAlerts)}</b>` : '');
+        } catch { button.disabled = false; }
+      };
+    });
   } catch { /* keep the empty view */ }
 }
 

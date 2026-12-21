@@ -99,6 +99,22 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
   expires INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS level_messages (
+  id TEXT PRIMARY KEY NOT NULL,
+  student_id TEXT NOT NULL,
+  trigger_key TEXT NOT NULL,
+  band TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  button_label TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft',
+  created_at INTEGER NOT NULL,
+  approved_at INTEGER,
+  seen_at INTEGER,
+  pressed_at INTEGER,
+  UNIQUE (student_id, trigger_key)
+);
+
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY NOT NULL,
   value TEXT NOT NULL
@@ -110,7 +126,8 @@ CREATE TABLE IF NOT EXISTS alerts (
   title TEXT NOT NULL,
   body TEXT NOT NULL,
   button_label TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'gate'
 );
 CREATE INDEX IF NOT EXISTS alerts_by_time ON alerts(created_at DESC);
 
