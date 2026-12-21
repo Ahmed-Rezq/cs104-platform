@@ -727,6 +727,27 @@ document.getElementById('admin-chat-fab').onclick = () => {
 };
 document.getElementById('admin-chat-close').onclick = () => { chatPop.hidden = true; };
 
+// ---------- theme toggle ----------
+const THEME_KEY = 'cs104-theme';
+const themeBtn = document.getElementById('admin-theme');
+function paintThemeBtn() {
+  if (!themeBtn) return;
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  themeBtn.textContent = dark ? '☀ الوضع النهاري' : '☾ الوضع الليلي';
+}
+if (themeBtn) {
+  themeBtn.onclick = () => {
+    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const next = dark ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem(THEME_KEY, next); } catch {}
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', next === 'dark' ? '#0B0E1C' : '#FFF7F1');
+    paintThemeBtn();
+  };
+  paintThemeBtn();
+}
+
 document.getElementById('refresh').onclick = () => render();
 document.getElementById('admin-logout').onclick = async () => {
   try { await CS104DB.adminLogout(); } catch {}

@@ -625,3 +625,21 @@ img { max-width: 100%; }
 .chat-pop .chat-msg { max-width: 92%; }
 
 [hidden] { display: none !important; }
+
+/* admin dark pass */
+[data-theme="dark"] .mini-btn { background: #1B2140; border-color: #2E3559; color: var(--ink); }
+[data-theme="dark"] .mini-btn.danger { border-color: #7C3350; color: #FF9AB4; }
+[data-theme="dark"] .mini-btn.danger:hover { background: #2A1830; }
+[data-theme="dark"] .admin-tab { background: #171C33; border-color: #2A3054; color: var(--ink); }
+[data-theme="dark"] .admin-tab.on { background: linear-gradient(140deg, #8E7CFF, #FF87B4); color: #0B0E1C; border-color: transparent; }
+[data-theme="dark"] .rec-req, [data-theme="dark"] .sugg-card, [data-theme="dark"] .visit-kpi { background: #141930; }
+[data-theme="dark"] .msg-form input, [data-theme="dark"] .msg-form select, [data-theme="dark"] .msg-form textarea,
+[data-theme="dark"] .chat-pop-form textarea { background: #12172B; border-color: #2A3054; color: var(--ink); }
+[data-theme="dark"] tr.row:hover td { background: rgba(188, 174, 255, .10); }
+[data-theme="dark"] .read-flag { background: rgba(188, 174, 255, .18); }
+[data-theme="dark"] .chat-msg.from-student { background: #1B2140; }
+[data-theme="dark"] .chat-msg.from-admin { background: rgba(142, 124, 255, .24); }
+[data-theme="dark"] .chat-pop-head { background: linear-gradient(135deg, rgba(142, 124, 255, .26), rgba(255, 135, 180, .20)); }
+[data-theme="dark"] .chat-row { background: #141930; border-color: #2A3054; }
+[data-theme="dark"] .chat-row em { color: #FF9AB4; }
+[data-theme="dark"] .chat-pop, [data-theme="dark"] .chat-fab { border-color: #262C4C; }
